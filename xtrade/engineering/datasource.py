@@ -166,3 +166,69 @@ def set_default_source(source: Optional[DataSource]) -> None:
     """Override (or reset, with ``None``) the default source. Mainly for tests."""
     global _DEFAULT_SOURCE
     _DEFAULT_SOURCE = source
+
+
+# ─── Snapshot replay (Phase 3, Step 2 — parity tooling) ──────────────────────
+
+class SnapshotDataSource:
+    """Replays OHLCV frames captured from a live feed (see ``tools/capture_snapshot``).
+
+    A :class:`DataSource` over *frozen* data: it lets :func:`xtrade.quant.analysis.analyze`
+    and the pipeline run deterministically on the exact bars a dashboard saw at
+    one instant — the basis for on-demand parity checks (``tools/parity_check``),
+    offline replay, and promoting a live capture to a golden fixture. No broker,
+    no network; pure pandas, so it stays import-clean.
+
+    ``snapshot`` is the dict written by ``capture_snapshot``: frames keyed by
+    ``frames[symbol][timeframe]`` (lists of OHLCV records).
+    """
+
+    name = "SNAPSHOT"
+
+    def __init__(self, snapshot: dict):
+        self._frames: dict = {}
+        for sym, tfs in (snapshot.get("frames") or {}).items():
+            self._frames[sym] = {}
+            for tf, records in (tfs or {}).items():
+                if records is None:
+                    continue
+                df = pd.DataFrame(records)
+                if "time" in df.columns:
+                    df["time"] = pd.to_datetime(df["time"])
+                self._frames[sym][tf] = df.reset_index(drop=True)
+        self.meta: dict = snapshot.get("meta", {})
+
+    @classmethod
+    def from_file(cls, path) -> "SnapshotDataSource":
+        import json
+        with open(path, "r", encoding="utf-8") as f:
+            return cls(json.load(f))
+
+    def ensure_connection(self) -> bool:
+        return True
+
+    def _get(self, symbol: str, tf: str):
+        return (self._frames.get(symbol) or {}).get(tf)
+
+    def get_ohlcv(self, symbol, timeframe, bars):
+        df = self._get(symbol, timeframe)
+        return None if df is None else df.tail(bars).reset_index(drop=True)
+
+    def get_daily_ohlcv(self, symbol, days=400):
+        df = self._get(symbol, "D1")
+        return None if df is None else df.tail(days).reset_index(drop=True)
+
+    def get_weekly_ohlcv(self, symbol, weeks=60):
+        df = self._get(symbol, "W1")
+        return None if df is None else df.tail(weeks).reset_index(drop=True)
+
+    def get_monthly_ohlcv(self, symbol, months=36):
+        df = self._get(symbol, "MN1")
+        return None if df is None else df.tail(months).reset_index(drop=True)
+
+    def get_ohlcv_range(self, symbol, timeframe, from_date, to_date):
+        df = self._get(symbol, timeframe)
+        if df is None or "time" not in df.columns:
+            return None
+        lo, hi = pd.to_datetime(from_date), pd.to_datetime(to_date)
+        return df[(df["time"] >= lo) & (df["time"] <= hi)].reset_index(drop=True)

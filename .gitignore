@@ -55,6 +55,9 @@ kill_switch_state.json
 drawdown_state.json
 daemon_heartbeat.json
 
+# ─── Live market snapshots (tools/capture_snapshot) — transient & large ──────
+snapshots/
+
 # ─── Backups & archives ───────────────────────────────────────────────────────
 *.tar.gz
 *.tgz

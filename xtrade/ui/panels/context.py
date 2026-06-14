@@ -53,6 +53,7 @@ class PanelContext:
     hint_color: str
     mt5_deals: Any
     positions: Any
+    cached_vol_analysis: Any   # hoisted M15 volume analysis (shared zones↔execution)
     # ── Broker-action callbacks (the dashboard's adapters) ───────────────────
     execute_trade: Callable
     get_positions: Callable

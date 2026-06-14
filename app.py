@@ -128,7 +128,9 @@ from xtrade.ui.panels.header import render_header
 from xtrade.ui.panels.context import PanelContext
 from xtrade.ui.panels.overview import render as render_overview
 from xtrade.ui.panels.probability import render as render_probability
-from xtrade.ui.panels.analytics import render as render_analytics
+from xtrade.ui.panels.structure import render as render_structure
+from xtrade.ui.panels.zones import render as render_zones
+from xtrade.ui.panels.execution import render as render_execution
 from xtrade.ui.panels.reporting import render as render_reporting
 
 # ═══════════════════════════════════════════════════════
@@ -599,11 +601,25 @@ if True:
         'source': f"Trade Log ({trade_stats['total']} trades)" if trade_stats['total'] > 0 else 'N/A',
     }
     defs_str = get_defs_string(ADR_CV, LOOKBACK)
+    # Hoisted M15 volume analysis — computed once, shared by the zones panel
+    # (display) and the execution panel (exec-summary score) via ctx.
+    _cached_vol_analysis = None
+    try:
+        _vol_df = get_tf_data(SYMBOL, 'M15', 100)
+        if _vol_df is not None and len(_vol_df) >= 20:
+            _vol_df = calc_volume_all(_vol_df, mfi_period=14,
+                                      obv_period=OBV_TREND_PERIOD,
+                                      spike_mult=VOLUME_SPIKE_MULT)
+            _cached_vol_analysis = analyze_volume_v2(_vol_df)
+    except Exception:
+        _cached_vol_analysis = None
 
     render_header(A)
     # Phase 3: explicit panel context replaces the globals() bridge.
-    ctx = PanelContext(SYMBOL=SYMBOL, PROB_SYMBOL=PROB_SYMBOL, MODE=MODE, TIMEFRAME=TIMEFRAME, BARS=BARS, LOOKBACK=LOOKBACK, ADR_BASE=ADR_BASE, ATR_PERIOD=ATR_PERIOD, ADR_CV=ADR_CV, K_FLOOR=K_FLOOR, ANTI_CHASE_PCT=ANTI_CHASE_PCT, GATE_THR=GATE_THR, SWING_ORDER=SWING_ORDER, CZ_THRESHOLD=CZ_THRESHOLD, VRVP_BINS=VRVP_BINS, ACCOUNT_BALANCE=ACCOUNT_BALANCE, RISK_PERCENT=RISK_PERCENT, TRADE_LOG_FILE=TRADE_LOG_FILE, MAX_DAILY_LOSS=MAX_DAILY_LOSS, MAX_CONSEC_LOSSES=MAX_CONSEC_LOSSES, MAX_CONCURRENT_POSITIONS=MAX_CONCURRENT_POSITIONS, MANUAL_KILL_SWITCH=MANUAL_KILL_SWITCH, COMPLIANCE_PRESET=COMPLIANCE_PRESET, auto_refresh=auto_refresh, OBV_TREND_PERIOD=OBV_TREND_PERIOD, VOLUME_SPIKE_MULT=VOLUME_SPIKE_MULT, MFI_OVERBOUGHT=MFI_OVERBOUGHT, MFI_OVERSOLD=MFI_OVERSOLD, trade_stats=trade_stats, hit_wins=hit_wins, hit_total=hit_total, hit_rate=hit_rate, risk_m=risk_m, defs_str=defs_str, hint_color=hint_color, mt5_deals=_mt5_deals, positions=get_positions(), execute_trade=execute_trade, get_positions=get_positions, close_pos=close_pos, lot_size_calc=lot_size_calc, analyze_volume_v2=analyze_volume_v2, get_ohlcv=get_ohlcv, get_tf_data=get_tf_data, save_trade_log=save_trade_log, get_mt5_deal_history=get_mt5_deal_history, get_daily_ohlcv=get_daily_ohlcv, get_weekly_ohlcv=get_weekly_ohlcv, get_monthly_ohlcv=get_monthly_ohlcv)
+    ctx = PanelContext(SYMBOL=SYMBOL, PROB_SYMBOL=PROB_SYMBOL, MODE=MODE, TIMEFRAME=TIMEFRAME, BARS=BARS, LOOKBACK=LOOKBACK, ADR_BASE=ADR_BASE, ATR_PERIOD=ATR_PERIOD, ADR_CV=ADR_CV, K_FLOOR=K_FLOOR, ANTI_CHASE_PCT=ANTI_CHASE_PCT, GATE_THR=GATE_THR, SWING_ORDER=SWING_ORDER, CZ_THRESHOLD=CZ_THRESHOLD, VRVP_BINS=VRVP_BINS, ACCOUNT_BALANCE=ACCOUNT_BALANCE, RISK_PERCENT=RISK_PERCENT, TRADE_LOG_FILE=TRADE_LOG_FILE, MAX_DAILY_LOSS=MAX_DAILY_LOSS, MAX_CONSEC_LOSSES=MAX_CONSEC_LOSSES, MAX_CONCURRENT_POSITIONS=MAX_CONCURRENT_POSITIONS, MANUAL_KILL_SWITCH=MANUAL_KILL_SWITCH, COMPLIANCE_PRESET=COMPLIANCE_PRESET, auto_refresh=auto_refresh, OBV_TREND_PERIOD=OBV_TREND_PERIOD, VOLUME_SPIKE_MULT=VOLUME_SPIKE_MULT, MFI_OVERBOUGHT=MFI_OVERBOUGHT, MFI_OVERSOLD=MFI_OVERSOLD, trade_stats=trade_stats, hit_wins=hit_wins, hit_total=hit_total, hit_rate=hit_rate, risk_m=risk_m, defs_str=defs_str, hint_color=hint_color, mt5_deals=_mt5_deals, positions=get_positions(), cached_vol_analysis=_cached_vol_analysis, execute_trade=execute_trade, get_positions=get_positions, close_pos=close_pos, lot_size_calc=lot_size_calc, analyze_volume_v2=analyze_volume_v2, get_ohlcv=get_ohlcv, get_tf_data=get_tf_data, save_trade_log=save_trade_log, get_mt5_deal_history=get_mt5_deal_history, get_daily_ohlcv=get_daily_ohlcv, get_weekly_ohlcv=get_weekly_ohlcv, get_monthly_ohlcv=get_monthly_ohlcv)
     render_overview(A, ctx)
     render_probability(A, ctx)
-    render_analytics(A, ctx)
+    render_structure(A, ctx)
+    render_zones(A, ctx)
+    render_execution(A, ctx)
     render_reporting(A, ctx)

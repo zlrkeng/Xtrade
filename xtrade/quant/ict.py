@@ -1,7 +1,7 @@
 """Quant team — ICT zones (FVG/IFVG, Order Blocks, Demand/Supply, Liquidity, Confluence)."""
 from __future__ import annotations
 
-from xtrade.quant.smc import detect_market_structure
+from xtrade.quant.smc import detect_market_structure, find_structure_swings
 
 
 def ict_detect_fvg(df, scan_bars=50):
@@ -277,6 +277,123 @@ def ict_detect_liquidity_levels(df, ms_result, scan_bars=80, eq_threshold=0.15):
     return {"bsl": bsl[:6], "ssl": ssl[:6], "eqh": eqh[:4], "eql": eql[:4]}
 
 
+def ict_detect_liquidity_runs(df, scan_bars=120, fractal_n=5):
+    """Liquidity *runs* — sweeps + inducement (IDM).
+
+    Where :func:`ict_detect_liquidity_levels` maps the *resting* pools (BSL
+    above / SSL below price), this maps the *trigger* layer ICT setups wait
+    for: pools that have been raided, and the inducement that funds the move.
+
+    Returns ``{"sweeps": [...], "idm": {...} | None, "trend": str}``.
+
+    * **sweep** — a prior swing whose stops were taken: a later bar wicked
+      *beyond* the level and price then closed back on the origin side (a
+      stop-hunt + rejection). ``side`` is ``BSL`` (a high taken) or ``SSL``
+      (a low taken). A sweep *against* the prevailing direction is a reversal
+      trigger; *with* it, continuation fuel (``with_trend``).
+    * **idm** (inducement) — the nearest opposing swing inside the current
+      leg, the minor pool smart money grabs before the real move. In an UP
+      leg it is the most recent swing low; in a DOWN leg the most recent
+      swing high. ``taken`` flags whether that pool has already been swept.
+
+    Self-contained: swing indices are computed on this function's own
+    ``df.tail(scan_bars)`` window via :func:`find_structure_swings`, so they
+    align with the bars scanned here regardless of the caller's framing.
+    """
+    out = {"sweeps": [], "idm": None, "trend": "NEUTRAL"}
+    if df is None or len(df) < 20:
+        return out
+
+    span = min(int(scan_bars), len(df))
+    recent = df.tail(span).reset_index(drop=True)
+    f_highs, f_lows, direction, _sh, _sl = find_structure_swings(
+        recent, span, fractal_n=fractal_n)
+    out["trend"] = direction
+    if not f_highs and not f_lows:
+        return out
+
+    highs = recent["high"].values
+    lows = recent["low"].values
+    last_close = float(recent["close"].iloc[-1])
+    has_time = "time" in recent.columns
+
+    def _ts(i):
+        if not has_time:
+            return int(i)
+        t = recent["time"].iloc[i]
+        # Accept both epoch-int feeds (MultiScreen) and pandas Timestamps (xtrade).
+        return int(t.timestamp()) if hasattr(t, "timestamp") else int(t)
+
+    sweeps = []
+    # Buy-side sweeps: a swing high later pierced, price now back below it.
+    for sh in f_highs:
+        i = sh["idx"]
+        if i + 1 >= span:
+            continue
+        post = highs[i + 1:]
+        if post.size and post.max() > sh["price"] and last_close < sh["price"]:
+            take_rel = i + 1 + int((post > sh["price"]).argmax())
+            sweeps.append({
+                "price": round(float(sh["price"]), 2), "side": "BSL",
+                "swept_at": _ts(take_rel),
+                "penetration": round(float(post.max() - sh["price"]), 2),
+                "bars_ago": int(span - 1 - take_rel),
+                "with_trend": direction == "DOWN",
+                "detail": "BSL sweep @ " + format(sh["price"], ".2f"),
+            })
+    # Sell-side sweeps: a swing low later pierced, price now back above it.
+    for sl in f_lows:
+        i = sl["idx"]
+        if i + 1 >= span:
+            continue
+        post = lows[i + 1:]
+        if post.size and post.min() < sl["price"] and last_close > sl["price"]:
+            take_rel = i + 1 + int((post < sl["price"]).argmax())
+            sweeps.append({
+                "price": round(float(sl["price"]), 2), "side": "SSL",
+                "swept_at": _ts(take_rel),
+                "penetration": round(float(sl["price"] - post.min()), 2),
+                "bars_ago": int(span - 1 - take_rel),
+                "with_trend": direction == "UP",
+                "detail": "SSL sweep @ " + format(sl["price"], ".2f"),
+            })
+    # Collapse near-duplicate sweeps of one pool — several fractal swings can
+    # sit on the same liquidity level. Keep the deepest raid per (side, price)
+    # bucket (~0.15 %), then present most-recent-first.
+    sweeps.sort(key=lambda s: -s["penetration"])
+    deduped = []
+    for s in sweeps:
+        if not any(d["side"] == s["side"]
+                   and abs(d["price"] - s["price"]) <= s["price"] * 0.0015
+                   for d in deduped):
+            deduped.append(s)
+    deduped.sort(key=lambda s: s["bars_ago"])
+    out["sweeps"] = deduped[:6]
+
+    # Inducement: nearest opposing swing inside the current leg.
+    if direction == "UP" and f_lows:
+        idm = max(f_lows, key=lambda x: x["idx"])
+        i = idm["idx"]
+        taken = bool(lows[i + 1:].min() < idm["price"]) if i + 1 < span else False
+        out["idm"] = {
+            "price": round(float(idm["price"]), 2), "side": "SSL",
+            "taken": taken,
+            "detail": ("IDM (SSL) @ " + format(idm["price"], ".2f")
+                       + (" — taken" if taken else " — resting")),
+        }
+    elif direction == "DOWN" and f_highs:
+        idm = max(f_highs, key=lambda x: x["idx"])
+        i = idm["idx"]
+        taken = bool(highs[i + 1:].max() > idm["price"]) if i + 1 < span else False
+        out["idm"] = {
+            "price": round(float(idm["price"]), 2), "side": "BSL",
+            "taken": taken,
+            "detail": ("IDM (BSL) @ " + format(idm["price"], ".2f")
+                       + (" — taken" if taken else " — resting")),
+        }
+    return out
+
+
 def ict_scan_all(df_h4, df_d, ms_h4, d_piv, mr_ms, fib_levels, curr_price, adr, vol_scale=1.0):
     """Full ICT scan: FVG + IFVG + OB + Demand/Supply on H4 + D1 + Liquidity."""
     result = {"fvg": [], "ifvg": [], "ob": [], "demand": [], "supply": [], "all_near": []}
@@ -341,5 +458,9 @@ def ict_scan_all(df_h4, df_d, ms_h4, d_piv, mr_ms, fib_levels, curr_price, adr, 
             h4_liq["eqh"] + d1_liq["eqh"], key=lambda x: x["dist"])[:6]
         result["liquidity"]["eql"] = sorted(
             h4_liq["eql"] + d1_liq["eql"], key=lambda x: x["dist"])[:6]
+
+    # Liquidity runs (sweeps + inducement) on the primary H4 frame. Additive:
+    # a new key, leaving every existing result field untouched.
+    result["liquidity_runs"] = ict_detect_liquidity_runs(df_h4, scan_bars=120)
 
     return result

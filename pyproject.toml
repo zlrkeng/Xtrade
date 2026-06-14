@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xtrade"
+version = "0.3.0"
+description = "Xtrade quant/risk engine — the single source of truth for the trading math (MT5-based). Consumed by the Streamlit dashboard, the MultiScreen (:5000) dashboard, and the workflow pipeline."
+requires-python = ">=3.12"
+# Core runtime deps. MetaTrader5 is an additional Windows-only runtime
+# dependency for live broker connectivity (already present in the trading env);
+# left unpinned here so the package stays importable for offline/test use.
+dependencies = ["pandas", "numpy"]
+
+[tool.setuptools.packages.find]
+include = ["xtrade*"]

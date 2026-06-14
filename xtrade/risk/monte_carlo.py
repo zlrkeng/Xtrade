@@ -153,6 +153,97 @@ def simulate_equity_curve(returns: Sequence[float], n_trades: int, seed: int = 4
     return np.cumsum(sample).tolist()
 
 
+def simulate_percentile_bands(returns: Sequence[float],
+                               n_trades: Optional[int] = None,
+                               n_simulations: int = 1_000,
+                               percentiles: Sequence[float] = (5, 25, 50, 75, 95),
+                               seed: int = 42) -> dict:
+    """Per-step percentile bands for a fan chart (roadmap #8).
+
+    Resamples `returns` with replacement to build `n_simulations` synthetic
+    equity curves of length `n_trades`, then computes the requested
+    `percentiles` *at every step* of the curve (not just the final value).
+    Output shape is exactly what a fan chart wants: one length-`n_trades`
+    array per percentile.
+
+    Also returns the same scalar summary that `bootstrap_simulation`
+    exposes (final-PnL percentiles, P(profit), P95 max-DD) so the caller
+    doesn't have to run both. ~50 ms for 1000 sims × 80 trades in numpy.
+
+    Returns ``{n_simulations, n_trades, percentiles: [...] , bands: {
+    "p5": [...], "p25": [...], "p50": [...], "p75": [...], "p95": [...]},
+    summary: {mean_final, median_final, p5_final, p25_final, p75_final,
+    p95_final, pct_profitable, mean_max_dd, p50_max_dd, p95_max_dd}}``.
+    """
+    arr = np.asarray(list(returns) if returns else [], dtype=float)
+    if arr.size < 2:
+        return _empty_bands(n_simulations, n_trades or 0, list(percentiles), seed)
+
+    n_trades = int(n_trades or arr.size)
+    if n_trades < 1:
+        return _empty_bands(n_simulations, n_trades, list(percentiles), seed)
+
+    rng = np.random.default_rng(seed)
+    sims = rng.choice(arr, size=(int(n_simulations), n_trades), replace=True)
+    equity = np.cumsum(sims, axis=1)                # (n_sims, n_trades)
+    # Percentile across simulations, at every step (axis=0).
+    pct = np.asarray(list(percentiles), dtype=float)
+    bands_arr = np.percentile(equity, pct, axis=0)  # (len(pct), n_trades)
+
+    # Summary stats — keep parity with `bootstrap_simulation` so callers can
+    # decide which to surface without running both.
+    final_pnl = equity[:, -1]
+    running_max = np.maximum.accumulate(equity, axis=1)
+    max_dd = (running_max - equity).max(axis=1)
+
+    # Round to 4 dp for compact JSON; the chart can't read more anyway.
+    bands_dict = {
+        f"p{int(p)}" if float(p).is_integer() else f"p{p}":
+            [round(float(v), 4) for v in bands_arr[i].tolist()]
+        for i, p in enumerate(pct)
+    }
+
+    return {
+        "n_simulations": int(n_simulations),
+        "n_trades":      int(n_trades),
+        "percentiles":   [float(p) for p in pct],
+        "bands":         bands_dict,
+        "summary": {
+            "mean_final":     float(np.mean(final_pnl)),
+            "median_final":   float(np.median(final_pnl)),
+            "p5_final":       float(np.percentile(final_pnl, 5)),
+            "p25_final":      float(np.percentile(final_pnl, 25)),
+            "p75_final":      float(np.percentile(final_pnl, 75)),
+            "p95_final":      float(np.percentile(final_pnl, 95)),
+            "pct_profitable": float(np.mean(final_pnl > 0) * 100.0),
+            "mean_max_dd":    float(np.mean(max_dd)),
+            "p50_max_dd":     float(np.percentile(max_dd, 50)),
+            "p95_max_dd":     float(np.percentile(max_dd, 95)),
+        },
+        "seed": int(seed),
+    }
+
+
+def _empty_bands(n_sims, n_trades, percentiles, seed):
+    zeros = [0.0] * max(0, int(n_trades))
+    return {
+        "n_simulations": int(n_sims),
+        "n_trades":      int(n_trades),
+        "percentiles":   [float(p) for p in percentiles],
+        "bands": {
+            (f"p{int(p)}" if float(p).is_integer() else f"p{p}"): list(zeros)
+            for p in percentiles
+        },
+        "summary": {
+            "mean_final": 0.0, "median_final": 0.0,
+            "p5_final": 0.0, "p25_final": 0.0, "p75_final": 0.0, "p95_final": 0.0,
+            "pct_profitable": 0.0, "mean_max_dd": 0.0,
+            "p50_max_dd": 0.0, "p95_max_dd": 0.0,
+        },
+        "seed": int(seed),
+    }
+
+
 # ─── CLI ──────────────────────────────────────────────────────────────────────
 
 def _cli():

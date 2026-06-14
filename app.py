@@ -122,6 +122,10 @@ from xtrade.ui.page import apply_page_config_and_css
 from xtrade.ui.sidebar import render_sidebar, sync_to_defaults
 from xtrade.engineering.secure_io import harden_default_state_files
 
+# Phase 3 — unified analysis engine (single source of truth) + extracted panels
+from xtrade.quant.analysis import analyze_live
+from xtrade.ui.panels.header import render_header
+
 # ═══════════════════════════════════════════════════════
 # GLOBAL CONFIG
 # ═══════════════════════════════════════════════════════
@@ -160,6 +164,7 @@ def lot_size_calc(entry, sl):
 # ═══════════════════════════════════════════════════════
 # DATA FUNCTIONS (unchanged from v4)
 # ═══════════════════════════════════════════════════════
+@st.cache_data(ttl=30)
 def get_ohlcv(symbol, tf, bars):
     return _xt_get_ohlcv(symbol, tf, bars)
 
@@ -350,6 +355,23 @@ COMPLIANCE_PRESET        = _sb.compliance_preset
 # Sync to the central Settings so every downstream gate reads the live values.
 sync_to_defaults(_sb)
 from xtrade.config import DEFAULTS as _XT_DEFAULTS
+
+
+@st.cache_data(ttl=30)
+def cached_analysis(symbol, prob_symbol, timeframe, bars, lookback, adr_base,
+                    atr_period, k_floor, anti_chase_pct, adr_cv, gate_thr,
+                    swing_order, cz_threshold, vrvp_bins):
+    """Unified fetch + analysis, cached against Streamlit's rerun storm.
+
+    Streamlit reruns the whole script on every widget interaction. Previously
+    that refetched H4 (which was UNcached) and recomputed the entire ~70-value
+    analysis each time. Now one cached call serves the whole page, keyed on
+    every sidebar param so a setting change busts it. ``_XT_DEFAULTS`` is
+    already synced from the sidebar, so the cache-key params and the engine
+    inputs agree.
+    """
+    return analyze_live(symbol, _XT_DEFAULTS, prob_symbol=prob_symbol,
+                        bars=bars, vrvp_bins=vrvp_bins)
 
 
 # ═══════════════════════════════════════════════════════
@@ -545,56 +567,23 @@ if True:
       </div>
     </div>""")
 
-    df_h4=get_ohlcv(SYMBOL,TIMEFRAME,BARS); df_d=get_daily_ohlcv(SYMBOL,400)
-    df_w=get_weekly_ohlcv(SYMBOL,60); df_m=get_monthly_ohlcv(SYMBOL,36)
-    df_d_prob=df_d if PROB_SYMBOL==SYMBOL else (get_daily_ohlcv(PROB_SYMBOL,400) or df_d)
-    if any(x is None for x in [df_h4,df_d,df_w,df_m]): st.error("❌ Cannot fetch data"); st.stop()
+    # ── Unified analysis (Phase 3) ───────────────────────────────────────────
+    # ONE cached call replaces the old inline ~70-value compute block AND the
+    # uncached H4 refetch. The engine is xtrade.quant.analysis.analyze — the
+    # SAME one the pipeline uses, so dashboard and automation can't diverge.
+    A = cached_analysis(SYMBOL, PROB_SYMBOL, "H4", BARS, LOOKBACK, ADR_BASE,
+                        ATR_PERIOD, K_FLOOR, ANTI_CHASE_PCT, ADR_CV, GATE_THR,
+                        SWING_ORDER, CZ_THRESHOLD, VRVP_BINS)
+    if A is None:
+        st.error("❌ Cannot fetch data"); st.stop()
+    # Transitional bridge: bind every Analysis field as a module global so the
+    # legacy inline panels below render unchanged (zero drift). As each panel
+    # moves to xtrade/ui/panels/* (taking `A` directly), this bridge shrinks.
+    globals().update(vars(A))
+    last = A.df_h4.iloc[-1]
 
-    last=df_h4.iloc[-1]; curr_price=round(last['close'],2)
-    winter=get_winter_levels(df_d,df_w,df_m); d_piv=winter['D']; mr_ms=calc_mr_ms(d_piv)
-    # ★ Developing Pivot (realtime — today's H/L/C)
-    dev_piv, dev_delta_p = calc_developing_pivot(df_d)
-    dev_mr_ms = calc_mr_ms(dev_piv) if dev_piv else mr_ms
-    adr,adr_pctile=calc_adr(df_d,ADR_BASE); atr_val,_=calc_atr_wilder(df_h4,ATR_PERIOD); atr_d1_val,_=calc_atr_wilder(df_d,ATR_PERIOD)
-    vwap_price,vwap_delta,vwap_b1u,vwap_b1d,vwap_b2u,vwap_b2d=calc_vwap(df_h4); vwap_zone=get_vwap_zone(vwap_price,d_piv,mr_ms)
-    cz_list=find_cz(winter,threshold=CZ_THRESHOLD)
-    long_stop,short_stop,atr_floor=calc_atr_stop(curr_price,atr_d1_val,K_FLOOR)
-    buf_r2,buf_s2,delta_r2,delta_s2=calc_anti_chase(d_piv,ANTI_CHASE_PCT)
-    cl_pct,used_pct,live_pct=calc_reach(df_d,adr)
-    probs,prob_counts,prob_eligible,prob_total=calc_level_probs(df_d_prob,d_piv,mr_ms,LOOKBACK,ADR_CV,ADR_BASE)
-    step_probs_rolling=calc_step_probs(df_d_prob,d_piv,LOOKBACK,ADR_CV,ADR_BASE)
-    step_probs_touch=calc_step_from_touch_probs(probs)
-    p_up,p_down,bias=calc_prob_hl(df_d_prob,LOOKBACK,adr)
-
-    # ★ PROBABILITY MATRIX — static mode (no cv filter)
-    mx_probs, mx_counts, mx_eligible, mx_total = calc_matrix_probs(df_d_prob, d_piv, mr_ms, LOOKBACK)
-    mx_steps = calc_matrix_steps(df_d_prob, d_piv, LOOKBACK)
-    mx_step_touch = calc_step_from_touch_probs(mx_probs)
-    mx_up, mx_down, mx_bias = calc_prob_hl(df_d_prob, LOOKBACK, None)  # no adr filter
-    trend_dir,trend_pat=detect_trend(df_h4,n=SWING_ORDER)
-    ms = detect_market_structure(df_h4, n=SWING_ORDER)  # Full market structure
-    mtf_data=mtf_trend(SYMBOL)
-    signal,confidence,bull_sc,bear_sc,rsi_v,reasons=score_signal(df_h4,d_piv,mr_ms,trend_dir,p_up)
-    hint,hint_detail=generate_hint(signal,trend_dir,p_up,p_down,confidence,live_pct,GATE_THR)
-    context_str=get_context(curr_price,d_piv,mr_ms,trend_dir)
-
-    # ★ 14 ATLAS-aligned calculations
-    vr_val = calc_vr(df_d, adr)                                         # [1] VR
-    rw_val = calc_rw(df_d, LOOKBACK)                                     # [2] RW
-    sess_active, sess_overlap, sess_name = calc_session_status()          # [3] SESS
-    yest_close = df_d.iloc[-2]['close']
-    u_step, d_step = calc_step_count(curr_price, d_piv, mr_ms, yest_close)  # [4] Step
-    near_name, near_dist = calc_nearest_pivot(curr_price, d_piv, mr_ms)   # [5] Near
-    live_probs = calc_live_probs(curr_price, d_piv, mr_ms, probs, adr)   # [6] UpNow/DnNow
-    vwap_dir, vwap_dir_delta = calc_vwap_direction(df_h4, n=5)            # [7] VWAP Dir
-    conf_label = map_confidence(confidence)                               # [8] Conf label
-    time_status = calc_time_status()                                      # [9] Time status
-    news_status, news_msg, news_event = check_news_filter()               # [NEW] News filter
-    vol_regime, vol_scale = detect_volatility_regime(adr, adr_pctile)     # [NEW] Volatility regime
-    chase_on, adaptive_on = get_chase_adaptive(GATE_THR, ADR_CV)          # [10] Chase/Adaptive
-    entry_ref = curr_price                                                # [11] Entry ref
-    defs_str = get_defs_string(ADR_CV, LOOKBACK)                          # [12] Defs
-    # ★ Trade Stats (single call — replaces calc_hit_rate + calc_risk_metrics)
+    # Account reporting (NOT market analysis — stays in the dashboard layer):
+    # trade stats from the log + MT5 deal history, plus the UI legend string.
     _mt5_deals = get_mt5_deal_history(SYMBOL, days=30)
     trade_stats = calc_full_trade_stats(TRADE_LOG_FILE, _mt5_deals)
     hit_wins = trade_stats['wins']
@@ -607,54 +596,9 @@ if True:
         'expectancy': trade_stats['expectancy'],
         'source': f"Trade Log ({trade_stats['total']} trades)" if trade_stats['total'] > 0 else 'N/A',
     }
-    rw_status = calc_rw_status(vr_val)                                    # [14] RW status
-    sess_tag = 'Y' if sess_active else 'N'
+    defs_str = get_defs_string(ADR_CV, LOOKBACK)
 
-    # ★ FIBONACCI D1+W1 Stable System
-    fib_levels, fib_swings = build_stable_fib_table(
-        df_d, df_w, df_d_prob, d_piv, mr_ms,
-        lookback=LOOKBACK, adr_cv=ADR_CV, adr_base=ADR_BASE, cz_thr=CZ_THRESHOLD
-    )
-
-    # ★ TD Sequential (H4 + MTF)
-    td_h4 = calc_td_sequential(df_h4)
-    td_mtf = td_multi_tf(SYMBOL)
-
-    # ★ Moving Average System (H4)
-    ma_sys = calc_ma_system(df_h4, ema_periods=[9, 21, 50, 200], sma_periods=[20, 50, 100, 200])
-
-    # ★ ICT Zones (FVG + IFVG + OB + Demand/Supply on H4 + D1)
-    ict_zones = ict_scan_all(df_h4, df_d, ms, d_piv, mr_ms, fib_levels, curr_price, adr, vol_scale)
-
-    # ★ VRVP (Volume Range Visible Profile on H4)
-    if 'VRVP_BINS' not in dir(): VRVP_BINS = 24
-    vrvp = calc_vrvp(df_h4, bins=VRVP_BINS)
-
-    # ★ MARKET MODE + SNIPER/FLOW SCANNER
-    market_mode = detect_market_mode(ms, vol_regime, sess_name, sess_active, adr_pctile,
-                                      trend_dir, trend_pat, curr_price, d_piv)
-    # Scan setups based on mode
-    df_m15 = get_ohlcv(SYMBOL, mt5.TIMEFRAME_M15, 100)
-    sniper_setup = scan_sniper_setup(df_m15, ms, fib_levels, ict_zones, curr_price, atr_val) if market_mode['mode'] in ['SNIPER','FLOW'] else None
-    flow_setup = scan_flow_setup(df_m15, ms, fib_levels, curr_price, atr_val) if market_mode['mode'] in ['FLOW','SNIPER'] else None
-
-    # ★ STOP HUNT + RR GUIDE + SCENARIO
-    stop_hunt = calc_stop_hunt(df_h4, ms, curr_price, d_piv, mr_ms, atr_val)
-    rr_guide = calc_exec_rr_guide(curr_price, d_piv, mr_ms, atr_floor)
-    scenario = build_scenario_plan(curr_price, d_piv, mr_ms, trend_dir, ms, stop_hunt, rr_guide)
-
-    if signal=='BUY': entry_p=curr_price;sl_p=curr_price-atr_floor;tp1_p=d_piv['R1'];tp2_p=d_piv['R2'];tp3_p=d_piv['R3']
-    elif signal=='SELL': entry_p=curr_price;sl_p=curr_price+atr_floor;tp1_p=d_piv['S1'];tp2_p=d_piv['S2'];tp3_p=d_piv['S3']
-    else: entry_p=sl_p=tp1_p=tp2_p=tp3_p=0
-    lot=lot_size_calc(entry_p,sl_p) if signal!='WAIT' else 0
-
-    c1,c2,c3,c4,c5=st.columns([2,2,1.5,1.5,1.5])
-    c1.metric("💰 GOLD",f"${curr_price:,.2f}",delta=f"{curr_price-df_h4.iloc[-2]['close']:+.2f}")
-    hint_color=C['green'] if hint=='BUY' else C['red'] if hint=='SELL' else C['yellow']
-    c2.markdown(f"<div style='text-align:center;padding:6px;'><div style='color:{C['gray']};font-size:0.7em;'>HINT</div><div style='color:{hint_color};font-size:2em;font-weight:700;'>{hint}</div><div style='color:{C['gray']};font-size:0.65em;'>{hint_detail}</div></div>",unsafe_allow_html=True)
-    c3.metric("📊 ATR D1",f"${atr_d1_val:.2f}"); c4.metric("📈 ADR(5)",f"${adr:.2f}",delta=f"P{adr_pctile:.0f}%")
-    c5.metric("🎯 Conf",f"{confidence}%",delta=f"B:{bull_sc}/S:{bear_sc}")
-    st.divider()
+    render_header(A)
 
     # ═══════════════════════════════════════════════════════
     # ★★★ PRIORITY ZONE — เห็นทันทีไม่ต้องเลื่อน ★★★

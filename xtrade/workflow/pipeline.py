@@ -26,10 +26,8 @@ from typing import Any, Callable, Optional
 import pandas as pd
 
 from xtrade.config import DEFAULTS, Settings
-from xtrade.engineering.mt5_client import (
-    TF_MAP, get_ohlcv, get_daily_ohlcv, get_weekly_ohlcv, get_monthly_ohlcv,
-)
-from xtrade.engineering.execution import execute_trade as _live_execute_trade
+from xtrade.engineering.datasource import DataSource, get_default_source
+from xtrade.quant.analysis import analyze
 from xtrade.quant.indicators import (
     calc_adr, calc_atr_wilder, calc_mr_ms, calc_pivot,
 )
@@ -144,21 +142,29 @@ class PipelineResult:
 
 # ─── Phase 1 — Idea Generation & Data Preparation ────────────────────────────
 
-def phase1_data_preparation(symbol: str, settings: Settings) -> MarketData:
-    """Fetch H4 / Daily / Weekly / Monthly OHLCV via engineering.mt5_client.
+def phase1_data_preparation(symbol: str, settings: Settings,
+                            source: Optional[DataSource] = None) -> MarketData:
+    """Fetch H4 / Daily / Weekly / Monthly OHLCV through a DataSource.
 
-    Raises RuntimeError if any timeframe returns no data (broker disconnected,
-    symbol unknown, etc.). Pipeline callers should catch this and surface it
-    as a skip.
+    ``source`` defaults to the process-wide MT5 source
+    (:func:`get_default_source`), so every existing caller is unaffected. Pass
+    an explicit DataSource to drive the pipeline from any venue — or from
+    fixtures in tests, with no broker connection at all.
+
+    Raises RuntimeError if the timeframe is unknown or any timeframe returns
+    no data (broker disconnected, symbol unknown, etc.). Pipeline callers
+    should catch this and surface it as a skip.
     """
-    tf = TF_MAP.get(settings.timeframe)
-    if tf is None:
-        raise RuntimeError(f"Unknown timeframe: {settings.timeframe}")
+    source = source or get_default_source()
 
-    df_h4 = get_ohlcv(symbol, tf, settings.bars)
-    df_d = get_daily_ohlcv(symbol, 400)
-    df_w = get_weekly_ohlcv(symbol, 60)
-    df_m = get_monthly_ohlcv(symbol, 36)
+    try:
+        df_h4 = source.get_ohlcv(symbol, settings.timeframe, settings.bars)
+    except ValueError as exc:
+        # Unknown timeframe — preserve phase1's historical RuntimeError contract.
+        raise RuntimeError(str(exc)) from exc
+    df_d = source.get_daily_ohlcv(symbol, 400)
+    df_w = source.get_weekly_ohlcv(symbol, 60)
+    df_m = source.get_monthly_ohlcv(symbol, 36)
 
     missing = [name for name, df in (("H4", df_h4), ("D", df_d), ("W", df_w), ("M", df_m)) if df is None]
     if missing:
@@ -172,53 +178,27 @@ def phase1_data_preparation(symbol: str, settings: Settings) -> MarketData:
 # ─── Phase 2 — Alpha Research ────────────────────────────────────────────────
 
 def phase2_alpha_research(data: MarketData, settings: Settings) -> Signals:
-    """Compose Quant tools into a single Signals verdict.
+    """Derive the trade Signals from the unified analysis engine.
 
-    Calls xtrade.quant.indicators, xtrade.quant.probability, xtrade.quant.smc,
-    and xtrade.quant.signals. The dashboard runs a richer composition with
-    ICT, Fib, TD Sequential, and ai_decision_engine; this MVP pipeline uses
-    score_signal + generate_hint and reads the same numbers. Extend by adding
-    calls to ai_decision_engine with assembled tool_scores when richer
-    automation is needed.
+    Delegates to :func:`xtrade.quant.analysis.analyze` — the SAME engine the
+    dashboard renders from — and maps its rich :class:`Analysis` onto the
+    pipeline's ``Signals`` contract. This replaces the old leaner MVP
+    composition so the pipeline and the dashboard now act on ONE identical
+    edge (winter pivots, detect_trend with the configured swing order, live
+    reach), not two approximations that could silently diverge.
     """
-    d_piv = calc_pivot(data.df_d.iloc[-2])
-    mr_ms = calc_mr_ms(d_piv)
-
-    adr, _ = calc_adr(data.df_d, settings.adr_base)
-    p_up, p_down, _ = calc_prob_hl(data.df_d, settings.lookback, adr)
-    ms = detect_market_structure(data.df_h4)
-
-    atr_d1, _ = calc_atr_wilder(data.df_d, settings.atr_period)
-    long_stop, short_stop, atr_floor = calc_atr_stop(data.current_price, atr_d1, settings.k_floor)
-
-    sig, conf, bull, bear, rsi, reasons = score_signal(
-        data.df_h4, d_piv, mr_ms, ms["trend"], p_up
+    a = analyze(
+        df_h4=data.df_h4, df_d=data.df_d, df_w=data.df_w, df_m=data.df_m,
+        current_price=data.current_price, settings=settings,
     )
-
-    hint_action, hint_text = generate_hint(
-        sig, ms["trend"], p_up, p_down, conf, reach_live=0.0, gate_thr=settings.gate_thr
-    )
-
-    if hint_action == "BUY":
-        entry = data.current_price
-        sl = long_stop
-        tp = d_piv["R1"]
-    elif hint_action == "SELL":
-        entry = data.current_price
-        sl = short_stop
-        tp = d_piv["S1"]
-    else:
-        entry = data.current_price
-        sl = 0.0
-        tp = 0.0
-
+    trend = a.ms.get("trend") if isinstance(a.ms, dict) else a.trend_dir
     return Signals(
-        direction=hint_action, hint=hint_text, confidence=conf,
-        score=bull - bear, bull_pct=bull, bear_pct=bear, rsi=rsi,
-        trend=ms["trend"], pivot=d_piv, mr_ms=mr_ms,
-        market_structure=ms, rationale=reasons,
-        entry=round(entry, 2), sl=round(sl, 2), tp=round(tp, 2),
-        atr_floor=atr_floor,
+        direction=a.signal, hint=a.hint_detail, confidence=a.confidence,
+        score=a.bull_sc - a.bear_sc, bull_pct=a.bull_sc, bear_pct=a.bear_sc,
+        rsi=a.rsi_v, trend=trend, pivot=a.d_piv, mr_ms=a.mr_ms,
+        market_structure=a.ms, rationale=a.reasons,
+        entry=round(a.entry_p, 2), sl=round(a.sl_p, 2), tp=round(a.tp1_p, 2),
+        atr_floor=a.atr_floor,
     )
 
 
@@ -414,20 +394,29 @@ def run_pipeline(symbol: Optional[str] = None,
                   settings: Optional[Settings] = None,
                   broker: Optional[BrokerCallable] = None,
                   mode: str = "LIVE",
-                  strategy: str = "pipeline") -> PipelineResult:
+                  strategy: str = "pipeline",
+                  source: Optional[DataSource] = None) -> PipelineResult:
     """Run all six phases. Returns a PipelineResult with each phase's output.
 
     Default `broker` is the live MT5 executor. Pass a SimulatedBroker for
     paper-trading (Stage 7). `mode` is informational ('LIVE' / 'PAPER' /
     'BACKTEST') and is stamped onto the Fill. `strategy` tags each fill in
     the trade log for per-strategy stats (calc_per_strategy_stats).
+
+    `source` is the market-data feed (a DataSource). It defaults to the
+    process-wide MT5 source; pass an explicit one to run against another
+    venue or against fixtures with no broker.
     """
     settings = settings or DEFAULTS
     symbol = symbol or settings.symbol
-    broker = broker or _live_execute_trade
+    if broker is None:
+        # Lazy import keeps this module import-clean (no MetaTrader5 needed to
+        # import the pipeline); only a LIVE run with the default broker pulls it.
+        from xtrade.engineering.execution import execute_trade as _live_execute_trade
+        broker = _live_execute_trade
 
     try:
-        data = phase1_data_preparation(symbol, settings)
+        data = phase1_data_preparation(symbol, settings, source)
     except RuntimeError as exc:
         return PipelineResult(
             skipped=True, skip_reason=f"PHASE1_FAILED: {exc}",

@@ -1,0 +1,15 @@
+# Xtrade dashboard — Streamlit server configuration.
+#
+# SECURITY: the dashboard FIRES real trades. By default it must NOT be reachable
+# from the LAN. Bind to loopback; expose deliberately only behind a TLS reverse
+# proxy with auth (see docs/SECURITY.md). The old default bound 0.0.0.0:8501,
+# letting anyone on the network press FIRE.
+[server]
+address = "127.0.0.1"
+port = 8501
+headless = true
+enableCORS = true
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false

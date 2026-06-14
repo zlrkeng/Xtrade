@@ -26,6 +26,13 @@ from xtrade.config import DEFAULTS, Settings
 from xtrade.engineering.datasource import get_default_source
 from xtrade.quant.analysis import analyze
 
+# Force UTF-8 stdout so output prints on legacy consoles (e.g. Windows cp874).
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 SNAP_DIR = Path(__file__).resolve().parent.parent / "snapshots"
 
 # Price/probability fields that define "price parity" — all derived purely from

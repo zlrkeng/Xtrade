@@ -24,6 +24,13 @@ from xtrade.config import Settings
 from xtrade.engineering.datasource import SnapshotDataSource
 from xtrade.quant.analysis import analyze
 
+# Force UTF-8 stdout so the ✓ prints on legacy consoles (e.g. Windows cp874).
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 
 def _close(got, exp, abs_tol, rel_tol=1e-6, path=""):
     """Tolerant deep compare → (ok, first-mismatch message)."""

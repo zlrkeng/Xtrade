@@ -11,6 +11,16 @@ import importlib
 import sys
 from pathlib import Path
 
+# Force UTF-8 on stdout/stderr so the box-drawing characters below render on
+# any console codepage. Windows consoles default to legacy codepages (e.g.
+# cp874) that cannot encode U+2500, which would crash the runner before a
+# single test runs. Pure output hygiene — no effect on test logic.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 ROOT = Path(__file__).parent
 
 

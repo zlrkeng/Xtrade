@@ -26,10 +26,7 @@ from typing import Any, Callable, Optional
 import pandas as pd
 
 from xtrade.config import DEFAULTS, Settings
-from xtrade.engineering.mt5_client import (
-    TF_MAP, get_ohlcv, get_daily_ohlcv, get_weekly_ohlcv, get_monthly_ohlcv,
-)
-from xtrade.engineering.execution import execute_trade as _live_execute_trade
+from xtrade.engineering.datasource import DataSource, get_default_source
 from xtrade.quant.indicators import (
     calc_adr, calc_atr_wilder, calc_mr_ms, calc_pivot,
 )
@@ -144,21 +141,29 @@ class PipelineResult:
 
 # ─── Phase 1 — Idea Generation & Data Preparation ────────────────────────────
 
-def phase1_data_preparation(symbol: str, settings: Settings) -> MarketData:
-    """Fetch H4 / Daily / Weekly / Monthly OHLCV via engineering.mt5_client.
+def phase1_data_preparation(symbol: str, settings: Settings,
+                            source: Optional[DataSource] = None) -> MarketData:
+    """Fetch H4 / Daily / Weekly / Monthly OHLCV through a DataSource.
 
-    Raises RuntimeError if any timeframe returns no data (broker disconnected,
-    symbol unknown, etc.). Pipeline callers should catch this and surface it
-    as a skip.
+    ``source`` defaults to the process-wide MT5 source
+    (:func:`get_default_source`), so every existing caller is unaffected. Pass
+    an explicit DataSource to drive the pipeline from any venue — or from
+    fixtures in tests, with no broker connection at all.
+
+    Raises RuntimeError if the timeframe is unknown or any timeframe returns
+    no data (broker disconnected, symbol unknown, etc.). Pipeline callers
+    should catch this and surface it as a skip.
     """
-    tf = TF_MAP.get(settings.timeframe)
-    if tf is None:
-        raise RuntimeError(f"Unknown timeframe: {settings.timeframe}")
+    source = source or get_default_source()
 
-    df_h4 = get_ohlcv(symbol, tf, settings.bars)
-    df_d = get_daily_ohlcv(symbol, 400)
-    df_w = get_weekly_ohlcv(symbol, 60)
-    df_m = get_monthly_ohlcv(symbol, 36)
+    try:
+        df_h4 = source.get_ohlcv(symbol, settings.timeframe, settings.bars)
+    except ValueError as exc:
+        # Unknown timeframe — preserve phase1's historical RuntimeError contract.
+        raise RuntimeError(str(exc)) from exc
+    df_d = source.get_daily_ohlcv(symbol, 400)
+    df_w = source.get_weekly_ohlcv(symbol, 60)
+    df_m = source.get_monthly_ohlcv(symbol, 36)
 
     missing = [name for name, df in (("H4", df_h4), ("D", df_d), ("W", df_w), ("M", df_m)) if df is None]
     if missing:
@@ -414,20 +419,29 @@ def run_pipeline(symbol: Optional[str] = None,
                   settings: Optional[Settings] = None,
                   broker: Optional[BrokerCallable] = None,
                   mode: str = "LIVE",
-                  strategy: str = "pipeline") -> PipelineResult:
+                  strategy: str = "pipeline",
+                  source: Optional[DataSource] = None) -> PipelineResult:
     """Run all six phases. Returns a PipelineResult with each phase's output.
 
     Default `broker` is the live MT5 executor. Pass a SimulatedBroker for
     paper-trading (Stage 7). `mode` is informational ('LIVE' / 'PAPER' /
     'BACKTEST') and is stamped onto the Fill. `strategy` tags each fill in
     the trade log for per-strategy stats (calc_per_strategy_stats).
+
+    `source` is the market-data feed (a DataSource). It defaults to the
+    process-wide MT5 source; pass an explicit one to run against another
+    venue or against fixtures with no broker.
     """
     settings = settings or DEFAULTS
     symbol = symbol or settings.symbol
-    broker = broker or _live_execute_trade
+    if broker is None:
+        # Lazy import keeps this module import-clean (no MetaTrader5 needed to
+        # import the pipeline); only a LIVE run with the default broker pulls it.
+        from xtrade.engineering.execution import execute_trade as _live_execute_trade
+        broker = _live_execute_trade
 
     try:
-        data = phase1_data_preparation(symbol, settings)
+        data = phase1_data_preparation(symbol, settings, source)
     except RuntimeError as exc:
         return PipelineResult(
             skipped=True, skip_reason=f"PHASE1_FAILED: {exc}",

@@ -1,0 +1,124 @@
+{
+  "calc_pivot": {
+    "P": 4511.88,
+    "R1": 4559.24,
+    "R2": 4636.52,
+    "R3": 4683.88,
+    "S1": 4434.6,
+    "S2": 4387.24,
+    "S3": 4309.96
+  },
+  "calc_mr_ms": {
+    "MR1": 4535.56,
+    "MR2": 4597.88,
+    "MR3": 4660.2,
+    "MS1": 4473.24,
+    "MS2": 4410.92,
+    "MS3": 4348.6
+  },
+  "calc_adr": {
+    "adr": 102.78,
+    "pctile": 31.2
+  },
+  "calc_atr_wilder_h4": 37.04,
+  "calc_atr_wilder_d1": 108.61,
+  "calc_reach": {
+    "cl_pct": 0.8,
+    "ur_pct": 0.9,
+    "lr_pct": 53.7
+  },
+  "calc_stochastic": {
+    "k": 16.4,
+    "d": 17.4,
+    "signal": "NEUTRAL",
+    "cross": null,
+    "zone": "OVERSOLD",
+    "k_prev": 19.3,
+    "d_prev": 20.6
+  },
+  "calc_vwap": {
+    "v": 4480.4,
+    "delta": 0.74,
+    "b1u": 4485.28,
+    "b1d": 4475.52,
+    "b2u": 4490.16,
+    "b2d": 4470.64
+  },
+  "calc_vr": 0.54,
+  "calc_rw": 24418.6,
+  "calc_developing_pivot": {
+    "dev_piv": {
+      "P": 4481.17,
+      "R1": 4508.76,
+      "R2": 4536.39,
+      "R3": 4563.98,
+      "S1": 4453.54,
+      "S2": 4425.95,
+      "S3": 4398.32
+    },
+    "delta_p": -30.71
+  },
+  "get_winter_levels": {
+    "D": {
+      "P": 4511.88,
+      "R1": 4559.24,
+      "R2": 4636.52,
+      "R3": 4683.88,
+      "S1": 4434.6,
+      "S2": 4387.24,
+      "S3": 4309.96
+    },
+    "W": {
+      "P": 4608.27,
+      "R1": 4704.84,
+      "R2": 4870.01,
+      "R3": 4966.58,
+      "S1": 4443.1,
+      "S2": 4346.53,
+      "S3": 4181.36
+    },
+    "M": {
+      "P": 4673.72,
+      "R1": 4837.34,
+      "R2": 5052.97,
+      "R3": 5216.59,
+      "S1": 4458.09,
+      "S2": 4294.47,
+      "S3": 4078.84
+    }
+  },
+  "calc_ma_system": {
+    "alignment": "BEAR ALIGNED",
+    "ma_signal": "STRONG SELL",
+    "ma_bull_pct": 15,
+    "cross_type": null,
+    "ribbon_strength": "WIDE",
+    "ribbon_width": 173.22,
+    "ribbon_pct": 3.705,
+    "bull_count": 0,
+    "bear_count": 4,
+    "above_ema50": false,
+    "above_ema200": false,
+    "above_sma200": false,
+    "ema_values": {
+      "9": 4501.67,
+      "21": 4540.04,
+      "50": 4592.8,
+      "200": 4674.89
+    },
+    "sma_values": {
+      "20": 4529.07,
+      "50": 4628.72,
+      "100": 4622.65,
+      "200": 4684.32
+    },
+    "nearest_support_name": null,
+    "nearest_resist_name": "EMA9"
+  },
+  "get_vwap_zone": "MS1-P",
+  "calc_vwap_direction": {
+    "direction": "Down",
+    "delta": -1.39
+  },
+  "calc_rw_status": "LOW"
+}

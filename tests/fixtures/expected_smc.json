@@ -1,0 +1,114 @@
+{
+  "find_structure_swings": {
+    "direction": "DOWN",
+    "swing_high": 4889.35,
+    "swing_low": 4480.33,
+    "n_highs": 15,
+    "n_lows": 14,
+    "last_4_highs": [
+      {
+        "idx": 152,
+        "price": 4749.47,
+        "label": "LH"
+      },
+      {
+        "idx": 160,
+        "price": 4773.43,
+        "label": "HH"
+      },
+      {
+        "idx": 174,
+        "price": 4718.73,
+        "label": "LH"
+      },
+      {
+        "idx": 190,
+        "price": 4589.15,
+        "label": "LH"
+      }
+    ],
+    "last_4_lows": [
+      {
+        "idx": 148,
+        "price": 4676.97,
+        "label": "HL"
+      },
+      {
+        "idx": 156,
+        "price": 4648.09,
+        "label": "LL"
+      },
+      {
+        "idx": 164,
+        "price": 4638.24,
+        "label": "LL"
+      },
+      {
+        "idx": 184,
+        "price": 4480.33,
+        "label": "LL"
+      }
+    ]
+  },
+  "find_impulse_move": {
+    "impulse_high": 4718.73,
+    "impulse_low": 4480.33,
+    "valid": true
+  },
+  "calc_fib_zones": {
+    "n_retrace": 6,
+    "n_extensions": 4,
+    "golden_zone_prices": [
+      4599.53,
+      4627.66,
+      4648.4
+    ]
+  },
+  "detect_market_structure": {
+    "trend": "NEUTRAL",
+    "pattern": "N/A",
+    "bos_count": 0,
+    "bos_dir": "NONE",
+    "choch": false,
+    "phase": "RANGING",
+    "strength": 0
+  },
+  "detect_trend": {
+    "trend": "NEUTRAL",
+    "pattern": "N/A"
+  },
+  "calc_fib_touch_prob": {
+    "23.6%": 12,
+    "38.2%": 14,
+    "50.0%": 13,
+    "61.8%": 11,
+    "70.5%": 11,
+    "78.6%": 11
+  },
+  "build_stable_fib_table": {
+    "n_merged": 29,
+    "trend_align": false,
+    "d1_dir": "UP",
+    "w1_dir": "DOWN",
+    "top_3": [
+      {
+        "label": "50.0%",
+        "price": 4606.02,
+        "stars": 5,
+        "type": "Retrace"
+      },
+      {
+        "label": "50.0%",
+        "price": 4912.97,
+        "stars": 4,
+        "type": "Retrace"
+      },
+      {
+        "label": "70.5%",
+        "price": 4702.87,
+        "stars": 4,
+        "type": "Retrace"
+      }
+    ]
+  }
+}

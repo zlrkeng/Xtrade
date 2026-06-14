@@ -1,0 +1,19 @@
+{
+  "score": 37,
+  "action": "BUY",
+  "action_emoji": "\ud83d\udfe2",
+  "confidence": 50,
+  "size": "QUARTER",
+  "timing": "NOW",
+  "confluence_mult": 1.4,
+  "group_bias": {
+    "trend": "BULL",
+    "prob": "BULL",
+    "ict": "BULL",
+    "flow": "BULL",
+    "reversal": "NEUTRAL"
+  },
+  "bull_groups": 4,
+  "bear_groups": 0,
+  "penalties": []
+}

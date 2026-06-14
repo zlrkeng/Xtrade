@@ -1,0 +1,39 @@
+{
+  "ict_detect_fvg": {
+    "n": 13,
+    "n_bull": 3,
+    "n_bear": 10,
+    "n_filled": 5,
+    "nearest_dist": 37.09
+  },
+  "ict_detect_ob": {
+    "n": 6,
+    "n_bull": 2,
+    "n_bear": 4,
+    "n_mitigated": 3
+  },
+  "ict_detect_demand_supply": {
+    "n": 0,
+    "n_demand": 0,
+    "n_supply": 0
+  },
+  "ict_find_confluence": {
+    "n_zones": 19,
+    "total_conf_matches": 17
+  },
+  "ict_detect_liquidity_levels": {
+    "n_bsl": 1,
+    "n_ssl": 0,
+    "n_eqh": 0,
+    "n_eql": 0
+  },
+  "ict_scan_all": {
+    "n_fvg": 10,
+    "n_ifvg": 10,
+    "n_ob": 4,
+    "n_demand": 0,
+    "n_supply": 0,
+    "n_near": 12,
+    "has_liquidity": true
+  }
+}

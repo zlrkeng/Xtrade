@@ -1,0 +1,42 @@
+{
+  "calc_vrvp": {
+    "n_bins": 24,
+    "poc": 4692.17,
+    "poc_vol": 4548286.0,
+    "va_high": 5223.17,
+    "va_low": 4411.06,
+    "n_hvn": 5,
+    "n_lvn": 5,
+    "total_vol": 37306036.0
+  },
+  "calc_volume_all_last_row": {
+    "cum_delta": 556476.0,
+    "obv": -15322.0,
+    "obv_ema": 120559.9732,
+    "vol_ratio": 0.0611,
+    "vol_spike": false,
+    "mfi": 40.7113,
+    "cmf": -0.0408,
+    "delta_momentum": 72393.75,
+    "streak": -1,
+    "exhaustion": 0
+  },
+  "analyze_volume_v2": {
+    "buy_pct": 61.5,
+    "sell_pct": 38.5,
+    "signal": "NEUTRAL",
+    "buy_score": 40,
+    "sell_score": 25,
+    "max_score": 125,
+    "stars": 2,
+    "volume_ratio": 0.0611,
+    "obv": -15322,
+    "mfi": 40.7113,
+    "cmf": -0.0408,
+    "delta_momentum": 72393.75,
+    "vp_divergence": 0,
+    "streak": -1,
+    "exhaustion": 0,
+    "exhaustion_note": ""
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "score_signal": {
+    "sig": "SELL",
+    "conf": 55,
+    "bull": 10,
+    "bear": 55,
+    "rsi": 33.6
+  },
+  "generate_hint": {
+    "action": "WAIT"
+  },
+  "get_context_truthy": true,
+  "calc_anti_chase": {
+    "buf_r2": 9.27,
+    "buf_s2": 8.77,
+    "delta_r2": 124.64,
+    "delta_s2": 124.64
+  },
+  "gen_quick_edge": {
+    "n_lines": 5,
+    "magnet1": "MS1",
+    "magnet2": "P"
+  },
+  "gen_one_line_summary_truthy": true,
+  "map_confidence": {
+    "high80": "High",
+    "med60": "Med",
+    "low30": "Low"
+  },
+  "get_chase_adaptive": {
+    "chase_on": true,
+    "adaptive_on": true
+  },
+  "calc_td_sequential": {
+    "setup_count": 9,
+    "setup_type": "BUY_SETUP",
+    "countdown_count": 0,
+    "countdown_type": "BUY_CD",
+    "signal": "BUY_9",
+    "signal_strength": 55,
+    "perfect": false,
+    "last_setup_type": "BUY",
+    "active_countdown": true
+  },
+  "detect_market_mode": {
+    "mode": "FLOW",
+    "total_score": 7,
+    "max_score": 8,
+    "bias": "UP",
+    "fib_zone": "0.382 \u2013 0.500",
+    "scores": {
+      "trend": 3,
+      "momentum": 2,
+      "volatility": 1,
+      "session": 1
+    }
+  },
+  "scan_sniper_setup": {
+    "ready": false,
+    "status": null,
+    "passed": null,
+    "bias": null,
+    "rr": null
+  },
+  "scan_flow_setup": {
+    "ready": true,
+    "status": "READY",
+    "passed": 2,
+    "bias": "UP",
+    "rr": 1.0
+  },
+  "build_scenario_plan": {
+    "battle_bias": "WAIT",
+    "above_pivot": false,
+    "a_n_targets": 4,
+    "b_n_targets": 4,
+    "c_range_truthy": true
+  }
+}

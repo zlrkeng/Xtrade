@@ -1,0 +1,95 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Xtrade — version-control hygiene
+# Goal: track SOURCE, TESTS, DOCS. Never track secrets, runtime state, bundled
+# tooling, large binaries, or personal research material.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ─── Secrets / credentials (NEVER COMMIT) ────────────────────────────────────
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.p12
+*.keystore
+id_rsa*
+credentials*
+secrets*
+*secret*.json
+*.token
+
+# ─── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+htmlcov/
+.coverage
+.coverage.*
+
+# ─── Virtual environments ─────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# ─── Runtime trading state & logs (machine-local; written by bot/dashboard/daemon)
+# Filenames mirror xtrade/config.py. Anchored by name so test fixtures
+# (tests/fixtures/*.json) and shared configs stay tracked.
+*.log
+winter_trade_log*.json
+paper_trade_log*.json
+volume_monitor_log*.json
+kill_switch_state.json
+drawdown_state.json
+daemon_heartbeat.json
+
+# ─── Backups & archives ───────────────────────────────────────────────────────
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+*.bak
+xtrade_backup_*
+
+# ─── Bundled tooling / installers (do NOT version) ───────────────────────────
+# A full extracted Git-for-Windows install + its installer were sitting in-tree.
+Git/
+Git-*.exe
+*.exe
+*.msi
+
+# ─── Personal research vault (separate concern — Obsidian + trading PDFs/db) ──
+# Reference material, not application source. Track separately if desired.
+K/
+
+# ─── Scratch / generated documents at repo ROOT only ─────────────────────────
+# Root-anchored so docs under deliverables/ remain tracked. These are exports,
+# not source — regenerate from the app.
+/*.pdf
+/*.docx
+
+# ─── OS / editor cruft ────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+.vscode/
+
+# ─── Claude Code local state (keep shared .claude/ config trackable) ─────────
+.claude/settings.local.json
+.claude/*.lock
+.claude/worktrees/

@@ -27,6 +27,7 @@ import pandas as pd
 
 from xtrade.config import DEFAULTS, Settings
 from xtrade.engineering.datasource import DataSource, get_default_source
+from xtrade.quant.analysis import analyze
 from xtrade.quant.indicators import (
     calc_adr, calc_atr_wilder, calc_mr_ms, calc_pivot,
 )
@@ -177,53 +178,27 @@ def phase1_data_preparation(symbol: str, settings: Settings,
 # ─── Phase 2 — Alpha Research ────────────────────────────────────────────────
 
 def phase2_alpha_research(data: MarketData, settings: Settings) -> Signals:
-    """Compose Quant tools into a single Signals verdict.
+    """Derive the trade Signals from the unified analysis engine.
 
-    Calls xtrade.quant.indicators, xtrade.quant.probability, xtrade.quant.smc,
-    and xtrade.quant.signals. The dashboard runs a richer composition with
-    ICT, Fib, TD Sequential, and ai_decision_engine; this MVP pipeline uses
-    score_signal + generate_hint and reads the same numbers. Extend by adding
-    calls to ai_decision_engine with assembled tool_scores when richer
-    automation is needed.
+    Delegates to :func:`xtrade.quant.analysis.analyze` — the SAME engine the
+    dashboard renders from — and maps its rich :class:`Analysis` onto the
+    pipeline's ``Signals`` contract. This replaces the old leaner MVP
+    composition so the pipeline and the dashboard now act on ONE identical
+    edge (winter pivots, detect_trend with the configured swing order, live
+    reach), not two approximations that could silently diverge.
     """
-    d_piv = calc_pivot(data.df_d.iloc[-2])
-    mr_ms = calc_mr_ms(d_piv)
-
-    adr, _ = calc_adr(data.df_d, settings.adr_base)
-    p_up, p_down, _ = calc_prob_hl(data.df_d, settings.lookback, adr)
-    ms = detect_market_structure(data.df_h4)
-
-    atr_d1, _ = calc_atr_wilder(data.df_d, settings.atr_period)
-    long_stop, short_stop, atr_floor = calc_atr_stop(data.current_price, atr_d1, settings.k_floor)
-
-    sig, conf, bull, bear, rsi, reasons = score_signal(
-        data.df_h4, d_piv, mr_ms, ms["trend"], p_up
+    a = analyze(
+        df_h4=data.df_h4, df_d=data.df_d, df_w=data.df_w, df_m=data.df_m,
+        current_price=data.current_price, settings=settings,
     )
-
-    hint_action, hint_text = generate_hint(
-        sig, ms["trend"], p_up, p_down, conf, reach_live=0.0, gate_thr=settings.gate_thr
-    )
-
-    if hint_action == "BUY":
-        entry = data.current_price
-        sl = long_stop
-        tp = d_piv["R1"]
-    elif hint_action == "SELL":
-        entry = data.current_price
-        sl = short_stop
-        tp = d_piv["S1"]
-    else:
-        entry = data.current_price
-        sl = 0.0
-        tp = 0.0
-
+    trend = a.ms.get("trend") if isinstance(a.ms, dict) else a.trend_dir
     return Signals(
-        direction=hint_action, hint=hint_text, confidence=conf,
-        score=bull - bear, bull_pct=bull, bear_pct=bear, rsi=rsi,
-        trend=ms["trend"], pivot=d_piv, mr_ms=mr_ms,
-        market_structure=ms, rationale=reasons,
-        entry=round(entry, 2), sl=round(sl, 2), tp=round(tp, 2),
-        atr_floor=atr_floor,
+        direction=a.signal, hint=a.hint_detail, confidence=a.confidence,
+        score=a.bull_sc - a.bear_sc, bull_pct=a.bull_sc, bear_pct=a.bear_sc,
+        rsi=a.rsi_v, trend=trend, pivot=a.d_piv, mr_ms=a.mr_ms,
+        market_structure=a.ms, rationale=a.reasons,
+        entry=round(a.entry_p, 2), sl=round(a.sl_p, 2), tp=round(a.tp1_p, 2),
+        atr_floor=a.atr_floor,
     )
 
 

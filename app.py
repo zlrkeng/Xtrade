@@ -581,6 +581,10 @@ if True:
     # moves to xtrade/ui/panels/* (taking `A` directly), this bridge shrinks.
     globals().update(vars(A))
     last = A.df_h4.iloc[-1]
+    # Presentational value the old inline header bound as a module global and
+    # that downstream panels (e.g. HINT ANALYSIS) still reference. Bind it here
+    # too while panels are mid-extraction, so nothing goes unbound.
+    hint_color = C['green'] if hint == 'BUY' else C['red'] if hint == 'SELL' else C['yellow']
 
     # Account reporting (NOT market analysis — stays in the dashboard layer):
     # trade stats from the log + MT5 deal history, plus the UI legend string.

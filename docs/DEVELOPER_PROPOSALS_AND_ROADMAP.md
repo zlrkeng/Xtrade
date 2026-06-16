@@ -28,6 +28,10 @@ vision.
   guard makes this explicit: at 1% risk with ATR stops, GOLDm# needs ~$2–3k
   before a single trade sizes above 0.01 lot; below that the guard correctly
   refuses to trade rather than oversize.
+* **Standout result: `lean` (regime) on H1 is the first config anywhere to hold
+  the 35% MaxDD KPI with volume *and* return** — 27.6% DD, +83%, 80 trades over
+  2y, vs nothing on H4 clearing 35% without starving to 13 trades. This makes
+  the **H1 migration the highest-value next step** (pending the cost model, §4.1).
 
 ---
 
@@ -90,17 +94,39 @@ Reasoning:
    horizon) and the regime/ADR thresholds should be re-tuned, then re-validated
    per §3.
 
-**Empirical check (this branch):** an H1 ablation at $500/2y is wired via
-`--timeframe H1 --hold 320`. The relevant question — *does `kill_zone` flip from
-net-negative (H4) to net-positive (H1)?* — is answered by comparing the
-`kill_zone-only` row against baseline on H1. Run:
+**Empirical result (GOLDm# H1, $500, 2y, hold=320):**
 
-```
-python -m tools.run_tier_backtest --timeframe H1 --hold 320 --ablation --ablation-balance 500 --years 2
-```
+| Config | Trades | Win% | R:R | PF | Exp$ | DD% | Return% |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| baseline | 137 | 38.0 | 1.85 | 1.13 | 2.31 | 105.9% | +63% |
+| kill_zone only | 70 | 35.7 | 1.89 | 1.05 | 0.88 | 49.6% | +12% |
+| **regime only** | **80** | **41.2** | **2.00** | **1.41** | **5.20** | **27.6%** | **+83%** |
+| ALL-7 | 49 | 61.2 | 1.28 | 2.01 | 7.92 | 27.6% | +0.6% |
 
-> Action: adopt H1 as the primary signal frame behind a config switch; keep H4
-> available; gate M15 on the cost model.
+Reproduce: `python -m tools.run_tier_backtest --timeframe H1 --hold 320 --ablation --ablation-balance 500 --years 2`
+
+Two conclusions:
+
+1. **`regime` on H1 is the first config (across every H4 and H1 run) to hold the
+   35% MaxDD KPI *with* volume and return: 27.6% DD, +83%, 80 trades.** On H4 no
+   config cleared 35% without starving to 13 trades. Mechanism: tighter H1 stops
+   → smaller per-trade dollar loss at the 0.01-lot floor → lower drawdown. This
+   is the strongest single argument for the migration — **paired with the lean
+   spine, not the full stack** (ALL-7 on H1 strangles return back to +0.6%).
+
+2. **The kill-zone does NOT become an edge filter on H1.** It still erodes
+   expectancy ($2.31→$0.88) and PF (1.13→1.05); its only effect is
+   drawdown-by-trading-less. So H1's value is the tighter-stop drawdown
+   reduction on the regime spine, *not* a rehabilitated kill-zone — drop it.
+
+**Caveat — these H1 figures are optimistic until costs are modeled.** With H1's
+tighter stops, the unmodeled spread (~$0.20–0.40) is a meaningful fraction of the
+per-trade expectancy (baseline H1 PF is only 1.13). The drawdown improvement is
+robust (it follows from smaller stop distances), but the *return* figures must be
+re-confirmed once §4.1 lands. Single 2y in-sample window — validate per §3.
+
+> Action: adopt H1 + lean (regime) behind a config switch; drop the kill-zone;
+> keep H4 available; gate M15 on the cost model; re-confirm under §3 + §4.1.
 
 ---
 

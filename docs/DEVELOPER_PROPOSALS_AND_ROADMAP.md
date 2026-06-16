@@ -119,14 +119,26 @@ Two conclusions:
    drawdown-by-trading-less. So H1's value is the tighter-stop drawdown
    reduction on the regime spine, *not* a rehabilitated kill-zone — drop it.
 
-**Caveat — these H1 figures are optimistic until costs are modeled.** With H1's
-tighter stops, the unmodeled spread (~$0.20–0.40) is a meaningful fraction of the
-per-trade expectancy (baseline H1 PF is only 1.13). The drawdown improvement is
-robust (it follows from smaller stop distances), but the *return* figures must be
-re-confirmed once §4.1 lands. Single 2y in-sample window — validate per §3.
+**Cost check — RESOLVED, the edge survives (§4.1 cost model now implemented).**
+Re-running H1 lean at the broker's real $0.32/oz spread:
+
+| Scenario | Trades | PF | Exp$ | DD% | Net Return | Txn cost |
+|---|--:|--:|--:|--:|--:|--:|
+| gross | 80 | 1.41 | 5.20 | 27.6% | +83.3% | $0 |
+| **real spread $0.32** | 80 | 1.38 | 4.88 | 27.8% | **+78.1%** | $25.60 |
+| + $7/lot commission | 80 | 1.37 | 4.81 | 27.9% | +77.0% | $31.20 |
+| stress 2× spread | 80 | 1.35 | 4.56 | 28.1% | +73.0% | $51.20 |
+
+The +83% nets to **+78.1%** (≈6% drag) and stays KPI-compliant (27.8% DD). It is
+*selective* (80 trades/2y), so the $0.32/trade spread is only ~6% of the $5.20
+expectancy. Robust even at 2× spread. Reproduce:
+`python -m tools.run_tier_backtest --timeframe H1 --hold 320 --mode lean --tiers 500 --years 2 --spread 0.32`
+
+Still a single 2y in-sample window — validate per §3 (OOS split, Monte Carlo,
+XAGUSD) before any live change.
 
 > Action: adopt H1 + lean (regime) behind a config switch; drop the kill-zone;
-> keep H4 available; gate M15 on the cost model; re-confirm under §3 + §4.1.
+> keep H4 available; gate M15 on the cost model; OOS-validate per §3.
 
 ---
 
@@ -167,10 +179,25 @@ ladder, in priority order:
 
 ## 4. Q3 — Alternative architecture & risk features (this phase)
 
-1. **Transaction-cost model in `SimulatedBroker`** *(highest priority)*. Add
-   per-side spread + commission + configurable slippage. This is a prerequisite
-   for honest small-account numbers *and* for the M15 question. Without it every
-   intraday result is optimistic.
+0. **Verify the GOLDm# contract spec** *(do this first — it may rewrite every
+   small-account number).* MT5 reports GOLDm# `trade_contract_size = 1.0` and
+   `volume_min = 0.1`, but the engine hardcodes `contract_size = 100`
+   (`paper_trading._DEFAULT_CONTRACT_SIZE`, `config.Settings.contract_size`) and
+   `broker_min_lot = 0.01`. If the broker spec is correct, **1.0 lot = 1 oz**, so
+   the real minimum position is **0.1 oz — ~10× smaller** than the engine models.
+   That would make the entire min-lot risk-of-ruin **~10× too pessimistic**: the
+   $107/$377 drawdowns and the `min_viable_balance ≈ $371` floor could really be
+   ~$40-50, and $100 accounts could be viable. Confirm against the broker's
+   contract specs and the live order path (`engineering/execution.py`) before
+   trusting any capital-floor conclusion. *(Investigation filed.)*
+
+1. **Transaction-cost model in `SimulatedBroker`** — *implemented this branch.*
+   Configurable spread (price units) + round-turn commission, charged per closed
+   trade, surfaced as `stats["total_cost"]`; defaults 0 so existing behavior and
+   tests are unchanged. Result: H1 lean survives the real $0.32 spread (+83% →
+   +78%, see §2). Still missing: **session-dependent spread** (gold widens at
+   rollover / off-hours) and per-side slippage on stop fills — refinements before
+   trusting M15.
 
 2. **Volatility-targeted sizing** (alternative to fixed-fractional). Size to a
    target **dollar volatility** per trade (e.g. position s.t. 1σ daily move = X%
@@ -242,7 +269,7 @@ hard, auditable guarantees independent of any model.
 
 | Phase | Work | Gate |
 |---|---|---|
-| **5a (now)** | Lean mode, dd-circuit & sub-floor guard (this branch); fix `htf_filter`; transaction-cost model | Unit tests green; additivity preserved |
+| **5a (now)** | Lean mode, dd-circuit, sub-floor guard, transaction-cost model (this branch, done); **verify GOLDm# contract spec (§4.0)**; fix `htf_filter` | Unit tests green; additivity preserved; contract spec confirmed |
 | **5b** | H1 migration behind a config switch; re-tune regime/ADR/hold for H1 | OOS split §3.1 + Monte Carlo §3.2 |
 | **5c** | Cross-instrument (XAGUSD) + regime stratification | Edge survives §3.3–3.4 |
 | **6** | Meta-labeling model + calibrated Kelly sizing | Purged-CV §3.5; live drift monitor |

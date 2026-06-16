@@ -16,16 +16,25 @@ from typing import Iterable, Optional
 from xtrade.config import DEFAULTS
 
 
-def lot_size_calc(entry, sl, *, account_balance=None, risk_percent=None):
-    """Fixed-fractional lot size from entry, stop-loss, account balance, and risk %."""
+def lot_size_calc(entry, sl, *, account_balance=None, risk_percent=None,
+                  contract_size=None, min_lot=None):
+    """Fixed-fractional lot size from entry, stop-loss, account balance, and risk %.
+
+    ``contract_size`` and ``min_lot`` default to the broker-verified GOLDm#
+    spec in ``DEFAULTS`` (1.0 oz/lot, 0.1 min). Pass them explicitly for other
+    instruments. lot = risk_usd / (stop_distance × contract_size), clamped to
+    ``[min_lot, 10.0]``.
+    """
     account_balance = account_balance if account_balance is not None else DEFAULTS.account_balance
     risk_percent = risk_percent if risk_percent is not None else DEFAULTS.risk_percent
+    contract_size = contract_size if contract_size is not None else DEFAULTS.contract_size
+    min_lot = min_lot if min_lot is not None else DEFAULTS.broker_min_lot
 
     risk_usd = account_balance * risk_percent / 100
     sl_dist = abs(entry - sl)
     if sl_dist == 0:
-        return 0.01
-    return max(0.01, min(round(risk_usd / (sl_dist * 100), 2), 10.0))
+        return min_lot
+    return max(min_lot, min(round(risk_usd / (sl_dist * contract_size), 2), 10.0))
 
 
 def count_consecutive_losses(closed_trades: Iterable[dict],
@@ -58,6 +67,8 @@ def asymmetric_lot_size(
     *,
     account_balance=None,
     risk_percent=None,
+    contract_size=None,
+    min_lot=None,
     closed_trades: Optional[Iterable[dict]] = None,
     consecutive_loss_threshold: int = 2,
     reduction_factor: float = 0.5,
@@ -82,9 +93,12 @@ def asymmetric_lot_size(
         streak 3 -> 0.25x   (floor)
         streak 4 -> 0.25x   (clamped at floor)
     """
+    min_lot = min_lot if min_lot is not None else DEFAULTS.broker_min_lot
     base = lot_size_calc(entry, sl,
                           account_balance=account_balance,
-                          risk_percent=risk_percent)
+                          risk_percent=risk_percent,
+                          contract_size=contract_size,
+                          min_lot=min_lot)
     streak = count_consecutive_losses(closed_trades or [],
                                        strategy_filter=strategy_filter)
 
@@ -94,7 +108,7 @@ def asymmetric_lot_size(
         steps = streak - consecutive_loss_threshold + 1
         scale = max(floor_fraction, reduction_factor ** steps)
 
-    sized = max(0.01, round(base * scale, 2))
+    sized = max(min_lot, round(base * scale, 2))
     return sized, {
         "base_lot": base,
         "streak": streak,

@@ -46,8 +46,9 @@ _TRADE_RETCODE_DONE = 10009
 # Paper tickets start at 900_000 so they never collide with real MT5 tickets.
 _PAPER_TICKET_BASE = 900_000
 
-# Gold contract size: 1 lot = 100 oz. Override per-symbol if you trade FX.
-_DEFAULT_CONTRACT_SIZE = 100.0
+# Gold contract size: GOLDm# is broker-verified at 1 lot = 1 oz (XM Global).
+# Override per-symbol if you trade FX (EURUSD = 100_000).
+_DEFAULT_CONTRACT_SIZE = 1.0
 
 
 @dataclass
@@ -66,7 +67,7 @@ class SimulatedBroker:
     Attributes:
         paper_log_file: path to the JSON log (defaults to Settings.paper_trade_log_file)
         slippage_pct: percentage applied to the entry price on fill (0.0 = none)
-        contract_size: contract multiplier for PnL math (gold=100, EURUSD=100_000)
+        contract_size: contract multiplier for PnL math (GOLDm#=1.0, EURUSD=100_000)
     """
 
     def __init__(self, paper_log_file: Optional[str] = None, *,
@@ -109,8 +110,9 @@ class SimulatedBroker:
 
         Charges the FULL bid/ask spread once over the open→close cycle plus the
         round-turn commission. Spread is in price units, so its dollar cost is
-        ``spread × contract_size × lot`` (e.g. $0.32/oz × 100 × 0.01 = $0.32 for
-        a one-ounce round turn). When ``spread`` and ``commission_per_lot`` are
+        ``spread × contract_size × lot`` (e.g. $0.32/oz × 1.0 × 1.0 = $0.32 for
+        a one-lot/one-ounce round turn; × 0.1 = $0.032 at the 0.1 broker min
+        lot). When ``spread`` and ``commission_per_lot`` are
         both 0 (the default) this returns 0 and PnL is unchanged.
         """
         return (self.spread * self.contract_size + self.commission_per_lot) * float(lot)

@@ -1,13 +1,17 @@
-"""Capital-floor validation tests (Section 2, recalibrated post-backtest).
+"""Capital-floor validation tests (Section 2, broker-verified spec).
 
 The 35% MaxDD KPI is structurally unenforceable below a minimum balance
-because the broker minimum lot (0.01) is a hard floor — a small account
-cannot reduce position size, so it takes a fixed worst-case dollar
-drawdown. The 8000-bar GOLDm# backtest measured that worst-case drawdown
-at $107.34 for the upgraded strategy; with margin the config uses
-``empirical_worst_dd_dollars = 130`` → floor = 130 / 0.35 ≈ $371.
+because the broker minimum lot (GOLDm# ``volume_min`` = 0.1) is a hard
+floor — once the risk-% budget wants less than 0.1 lot the account takes a
+fixed worst-case dollar drawdown. The 5-year GOLDm# backtest measured that
+worst-case drawdown at $10.73 for the upgraded strategy under the
+broker-verified 1.0/0.1 contract spec; with margin the config uses
+``empirical_worst_dd_dollars = 15`` → floor = 15 / 0.35 ≈ $43.
 
-These tests pin the validator against that empirically-calibrated floor.
+(This supersedes the old 100/0.01 convention, which modeled a 1-oz minimum —
+10x the real 0.1-oz floor — and so pinned a $107.34 DD and a $371 floor.)
+
+These tests pin the validator against the recalibrated floor.
 """
 from __future__ import annotations
 
@@ -31,8 +35,8 @@ def main():
 
     # ─── min_viable_balance formula (empirically calibrated) ─────────────────
     s = Settings()  # defaults — must be valid (default balance $10,000)
-    expected_floor = 130.0 / 0.35  # = 371.43
-    r.case("default min_viable_balance ≈ $371.43",
+    expected_floor = 15.0 / 0.35  # = 42.86
+    r.case("default min_viable_balance ≈ $42.86",
            got=round(s.min_viable_balance(), 2),
            expected=round(expected_floor, 2))
 
@@ -44,24 +48,22 @@ def main():
 
     # A stricter KPI fraction raises the floor too.
     s_strict = Settings(kpi_max_dd_fraction=0.25, allow_undercapitalized=True)
-    r.case("kpi_max_dd_fraction=0.25 → floor ≈ $520",
+    r.case("kpi_max_dd_fraction=0.25 → floor ≈ $60",
            got=round(s_strict.min_viable_balance(), 2),
-           expected=round(130.0 / 0.25, 2))
+           expected=round(15.0 / 0.25, 2))
 
-    # ─── Construction-time rejection — the 3 sub-floor backtest accounts ────
-    r.case("$100 account rejected (backtest DD was 107%)",
-           condition=_rejected(account_balance=100.0))
-    r.case("$150 account rejected (backtest DD was 72%)",
-           condition=_rejected(account_balance=150.0))
-    r.case("$200 account rejected (backtest DD was 54%)",
-           condition=_rejected(account_balance=200.0))
-    r.case("$300 account rejected (still below $371 floor)",
-           condition=_rejected(account_balance=300.0))
-    r.case("$371 account rejected (just below the floor)",
-           condition=_rejected(account_balance=371.0))
+    # ─── Construction-time rejection — only genuinely tiny accounts ─────────
+    # Below the ~$43 floor the fixed $10.73 min-lot DD exceeds 35%.
+    r.case("$30 account rejected (below ~$43 floor)",
+           condition=_rejected(account_balance=30.0))
+    r.case("$40 account rejected (just below the floor)",
+           condition=_rejected(account_balance=40.0))
+    r.case("$42 account rejected (just below the floor)",
+           condition=_rejected(account_balance=42.0))
 
-    # ─── Above-floor accounts pass — the 3 KPI-passing backtest accounts ────
-    for bal in (400.0, 500.0, 700.0, 1000.0, 10_000.0):
+    # ─── Above-floor accounts pass — incl. the now-viable $100–$300 tiers ───
+    # Every modeled tier $100–$1000 held the 35% KPI after the spec fix.
+    for bal in (43.0, 50.0, 100.0, 150.0, 200.0, 300.0, 500.0, 1000.0, 10_000.0):
         try:
             ok = Settings(account_balance=bal)
             r.case(f"${int(bal)} account accepted (≥ floor)",
@@ -71,13 +73,13 @@ def main():
 
     # ─── Override flag bypasses the floor ────────────────────────────────────
     try:
-        s100 = Settings(account_balance=100.0, allow_undercapitalized=True)
-        r.case("$100 + allow_undercapitalized=True accepted",
-               condition=s100.account_balance == 100.0)
+        s30 = Settings(account_balance=30.0, allow_undercapitalized=True)
+        r.case("$30 + allow_undercapitalized=True accepted",
+               condition=s30.account_balance == 30.0)
     except CapitalFloorError:
-        r.case("$100 + allow_undercapitalized=True accepted", condition=False)
+        r.case("$30 + allow_undercapitalized=True accepted", condition=False)
 
-    ok, reason = Settings(account_balance=100.0,
+    ok, reason = Settings(account_balance=30.0,
                            allow_undercapitalized=True).validate_capital_floor()
     r.case("override returns ok=True with OK(override) reason",
            condition=ok and "override" in reason.lower())
@@ -87,41 +89,46 @@ def main():
     r.case("default account validate_capital_floor → OK", condition=ok)
     # Build an undercapitalized instance, then flip the override off so
     # validate_capital_floor() returns the rejection message.
-    s_probe = Settings(account_balance=100.0, allow_undercapitalized=True)
+    s_probe = Settings(account_balance=30.0, allow_undercapitalized=True)
     object.__setattr__(s_probe, "allow_undercapitalized", False)
     ok2, msg2 = s_probe.validate_capital_floor()
     r.case("reject message cites the minimum-lot cause",
            condition=(not ok2 and "minimum lot" in msg2))
-    r.case("reject message cites the $371 floor",
-           condition="371" in msg2)
+    r.case("reject message cites the ~$43 floor",
+           condition="43" in msg2)
 
     # ─── Mutation-time rejection ─────────────────────────────────────────────
     s_default = Settings()
     rejected = False
     try:
-        s_default.account_balance = 250.0
+        s_default.account_balance = 40.0
     except CapitalFloorError:
         rejected = True
-    r.case("mutating account_balance to $250 (sub-floor) raises",
+    r.case("mutating account_balance to $40 (sub-floor) raises",
            condition=rejected)
+
+    # A $100 account is now ABOVE the floor — mutation must succeed.
+    s_ok = Settings()
+    s_ok.account_balance = 100.0
+    r.case("mutating account_balance to $100 (above floor) passes",
+           condition=s_ok.account_balance == 100.0)
 
     # Recovering by setting the override first is the documented escape.
     s_recover = Settings()
     s_recover.allow_undercapitalized = True
-    s_recover.account_balance = 100.0  # now passes
+    s_recover.account_balance = 30.0  # now passes
     r.case("override-first then low balance passes",
-           condition=s_recover.account_balance == 100.0)
+           condition=s_recover.account_balance == 30.0)
 
     # ─── Backtest consistency: the floor matches the empirical KPI split ────
-    # $500/$700/$1000 passed the KPI in the backtest → must be accepted.
-    # $100/$150/$200 failed → must be rejected. Already covered above; this
-    # is the explicit "floor agrees with the backtest" assertion.
+    # Under the broker-verified spec EVERY modeled tier $100–$1000 held the
+    # 35% KPI → all must be accepted. Only genuinely tiny (<~$43) accounts fail.
     floor = Settings().min_viable_balance()
-    backtest_pass = [500.0, 700.0, 1000.0]
-    backtest_fail = [100.0, 150.0, 200.0]
-    r.case("floor accepts every KPI-passing backtest account",
+    backtest_pass = [100.0, 150.0, 200.0, 500.0, 700.0, 1000.0]
+    backtest_fail = [10.0, 20.0, 40.0]
+    r.case("floor accepts every KPI-passing backtest account ($100–$1000)",
            condition=all(b >= floor for b in backtest_pass))
-    r.case("floor rejects every KPI-failing backtest account",
+    r.case("floor rejects sub-floor accounts (<~$43)",
            condition=all(b < floor for b in backtest_fail))
 
     return r.finish()

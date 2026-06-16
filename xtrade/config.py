@@ -11,30 +11,33 @@ TIMEFRAME is stored as a short string ('M1', 'H4', etc.) so importing this modul
 does NOT require MetaTrader5 to be installed. xtrade.engineering.mt5_client owns
 the string-to-mt5.TIMEFRAME_* mapping.
 
-Capital-floor validation (Section 2, recalibrated post-backtest)
----------------------------------------------------------------
+Capital-floor validation (Section 2, recalibrated for the broker-verified spec)
+-------------------------------------------------------------------------------
 The dataclass enforces a hard floor on ``account_balance`` so an
 undercapitalized account cannot silently violate the firm's 35% MaxDD KPI.
-A small account CANNOT de-risk: the broker minimum lot (0.01) is a hard
-floor, so every account from ~$100 upward trades the *same* absolute
-position size and therefore takes the *same* absolute drawdown in dollars.
+A small account CANNOT de-risk below the broker minimum lot (GOLDm#
+``volume_min`` = 0.1): once the risk-% budget wants less than 0.1 lot the
+account trades the *same* absolute position size and takes the *same*
+absolute drawdown in dollars.
 
-The floor is therefore calibrated empirically, not theoretically:
+The floor is calibrated empirically, not theoretically:
 
     min_viable_balance = empirical_worst_dd_dollars / kpi_max_dd_fraction
 
-The 8000-bar GOLDm# backtest (~5 years H4) measured the UPGRADED strategy's
-worst-case absolute drawdown at **$107.34** on a minimum-lot position
-series. With a safety margin (``empirical_worst_dd_dollars = 130``) and the
-0.35 KPI, the floor is **$371**:
+The 5-year GOLDm# backtest (~7,850 H4 bars) measured the UPGRADED strategy's
+worst-case absolute drawdown at **$10.73** on a minimum-lot (0.1) position
+series under the broker-verified contract spec (1 lot = 1 oz). With a safety
+margin (``empirical_worst_dd_dollars = 15``) and the 0.35 KPI, the floor is
+**~$43**:
 
-    $130 / 0.35 ≈ $371
+    $15 / 0.35 ≈ $43
 
-This matches the backtest exactly — $100/$150/$200 accounts breached the
-35% KPI (107% / 72% / 54% drawdown), $500/$700/$1000 passed. The earlier
-theoretical formula under-estimated the floor at $143; the backtest is the
-source of truth. Override with ``allow_undercapitalized=True`` for
-paper/admin paths (NOT recommended for live).
+Every modeled tier $100–$1000 now holds the 35% KPI (10.7% / 7.2% / 5.4% /
+2.1% / 1.5% / 1.1% drawdown), so $100–$300 accounts are viable. This
+supersedes the earlier 100/0.01 convention, which modeled a 1-oz minimum
+(10x the real 0.1-oz floor) and so reported a $107.34 worst-case DD and a
+$371 floor — both 10x too pessimistic. Override with
+``allow_undercapitalized=True`` for paper/admin paths.
 
 Validation runs both at construction (``__post_init__``) and on every
 attribute mutation (``__setattr__``) so the dashboard pattern
@@ -110,15 +113,20 @@ class Settings:
     dd_flatten_pct: float = 0.33      # force_flat_all + persistent override
     dd_state_file: str = "drawdown_state.json"
 
-    # Contract economics used for floating-PnL math (dd_circuit).
-    contract_size: float = 100.0      # gold = 100 oz/lot; FX majors = 100_000
-    broker_min_lot: float = 0.01      # MT5 default for retail gold (informational)
+    # Contract economics used for floating-PnL math (dd_circuit) and sizing.
+    # GOLDm# is broker-verified: 1.0 lot = 1 oz (mt5.order_calc_profit on a $100
+    # move returns $100 for 1.0 lot), and the broker's volume_min is 0.1 lot.
+    # The previous 100 / 0.01 convention modeled a 1-oz floor — 10x the real
+    # 0.1-oz minimum — which overstated small-account drawdown ~10x.
+    contract_size: float = 1.0        # GOLDm#: 1 lot = 1 oz (broker-verified)
+    broker_min_lot: float = 0.1       # GOLDm# volume_min (broker-verified)
     # Capital-floor calibration. ``empirical_worst_dd_dollars`` is the
     # worst-case ABSOLUTE drawdown (USD) of the upgraded strategy on a
-    # minimum-lot position series — measured at $107.34 in the 8000-bar
-    # GOLDm# backtest, rounded up to $130 for safety margin. The floor is
-    # ``empirical_worst_dd_dollars / kpi_max_dd_fraction``.
-    empirical_worst_dd_dollars: float = 130.0
+    # minimum-lot (0.1) position series — measured at $10.73 in the 5-year
+    # GOLDm# backtest under the broker-verified 1.0/0.1 spec, rounded up to
+    # $15 for safety margin. The floor is
+    # ``empirical_worst_dd_dollars / kpi_max_dd_fraction`` ≈ $43.
+    empirical_worst_dd_dollars: float = 15.0
     kpi_max_dd_fraction: float = 0.35   # the mandated Max-Drawdown KPI
     # Escape hatch — set True only for paper/admin paths. Bypassing the
     # capital floor on a LIVE account violates the firm's KPI.
@@ -176,14 +184,14 @@ class Settings:
     def min_viable_balance(self) -> float:
         """Smallest balance whose worst-case drawdown stays within the KPI.
 
-        Empirically calibrated (NOT a theoretical estimate): the 8000-bar
+        Empirically calibrated (NOT a theoretical estimate): the 5-year
         GOLDm# backtest measured the upgraded strategy's worst-case
-        absolute drawdown at ~$107 on a broker-minimum-lot position series.
-        Since a small account cannot reduce position size below 0.01 lot,
-        that dollar drawdown is fixed — so the floor is simply::
+        absolute drawdown at ~$10.73 on a broker-minimum-lot (0.1) position
+        series. Since a small account cannot reduce position size below the
+        0.1 broker minimum, that dollar drawdown is fixed — so the floor is::
 
             floor = empirical_worst_dd_dollars / kpi_max_dd_fraction
-                  = $130 / 0.35  ≈  $371
+                  = $15 / 0.35  ≈  $43
         """
         if self.kpi_max_dd_fraction <= 0:
             return float("inf")
@@ -206,7 +214,7 @@ class Settings:
         if self.account_balance < floor:
             return False, (
                 f"Capital floor breached: account_balance=${self.account_balance:.2f} "
-                f"< min_viable=${floor:.2f}. The broker minimum lot (0.01) fixes "
+                f"< min_viable=${floor:.2f}. The broker minimum lot (0.1) fixes "
                 f"the worst-case drawdown at ~${self.empirical_worst_dd_dollars:.0f} "
                 f"(backtest-measured); below ${floor:.0f} that exceeds the "
                 f"{self.kpi_max_dd_fraction*100:.0f}% MaxDD KPI. Remedies: raise "

@@ -24,10 +24,14 @@ vision.
   realized losing streak: max-DD is unchanged and recovery is forgone. It is a
   capital-preservation backstop, not a returns or DD optimizer. *This corrects
   the earlier "regime + circuit beats stacking" hypothesis.*
-* The honest small-account fix is **capitalization**. The new `--skip-subfloor`
-  guard makes this explicit: at 1% risk with ATR stops, GOLDm# needs ~$2–3k
-  before a single trade sizes above 0.01 lot; below that the guard correctly
-  refuses to trade rather than oversize.
+* Small accounts are **viable** under the broker-verified spec (contract 1.0,
+  min lot 0.1): worst-case min-lot DD is ~$10.73, so every tier $100+ holds the
+  35% KPI and the capital floor is ~$43 (it was a phantom $371 under the old
+  100/0.01 convention). The `--skip-subfloor` guard's role is now narrow: at 1%
+  risk with ATR stops a trade only sizes *above* the 0.1 min lot from ~$270 up;
+  below that the account is forced to the 0.1 floor (slightly over its 1% budget,
+  but nowhere near ruin), and the guard can skip those trades if you'd rather
+  stay flat than over-risk.
 * **Standout result: `lean` (regime) on H1 is the first config anywhere to hold
   the 35% MaxDD KPI with volume *and* return** — 27.6% DD, +83%, 80 trades over
   2y, vs nothing on H4 clearing 35% without starving to 13 trades. This makes
@@ -44,7 +48,7 @@ or existing backtests unless a flag is set.
 | Param | Default | Effect |
 |---|---|---|
 | `use_dd_circuit` | `False` | In-loop model of `xtrade.risk.dd_circuit`: marks open risk to the bar close each bar, tracks peak equity, **halts** new entries at `dd_halt_pct` (default `Settings.max_dd_pct`=30%), **force-flattens** at `dd_flatten_pct` (default 33%) and resets the high-water mark (the "manual reset & resume" live model). In-memory only — never touches `drawdown_state.json`. |
-| `skip_below_min_lot` | `False` | Capital-adequacy guard. If the risk-based lot the account *wants* is below the 0.01 broker minimum, the trade is **skipped** instead of clamped up to an oversized 0.01 position. |
+| `skip_below_min_lot` | `False` | Capital-adequacy guard. If the risk-based lot the account *wants* is below the 0.1 broker minimum, the trade is **skipped** instead of clamped up to an oversized 0.1 position. |
 | `dd_halt_pct`, `dd_flatten_pct` | `None`→Settings | Override circuit thresholds. |
 
 New telemetry in `filters_telemetry`: `dd_halt_blocks`, `dd_flatten_events`,
@@ -110,7 +114,7 @@ Two conclusions:
 1. **`regime` on H1 is the first config (across every H4 and H1 run) to hold the
    35% MaxDD KPI *with* volume and return: 27.6% DD, +83%, 80 trades.** On H4 no
    config cleared 35% without starving to 13 trades. Mechanism: tighter H1 stops
-   → smaller per-trade dollar loss at the 0.01-lot floor → lower drawdown. This
+   → smaller per-trade dollar loss at the 0.1-lot floor → lower drawdown. This
    is the strongest single argument for the migration — **paired with the lean
    spine, not the full stack** (ALL-7 on H1 strangles return back to +0.6%).
 
@@ -154,7 +158,7 @@ ladder, in priority order:
    on the held-out tail. No code beyond a `--from/--to` split.
 
 2. **Trade-sequence Monte Carlo (best tool for *risk of ruin*).** The single
-   observed $107/$377 max-DD is **one path**. Bootstrap/reshuffle the realized
+   observed $10.73/$37.7 max-DD (upgraded/baseline) is **one path**. Bootstrap/reshuffle the realized
    trade sequence (10k resamples) to get the **distribution** of max-drawdown and
    terminal equity, and a true ruin probability per tier. Proposed: a
    `--montecarlo` mode that resamples `BacktestResult.trades`.
@@ -179,17 +183,16 @@ ladder, in priority order:
 
 ## 4. Q3 — Alternative architecture & risk features (this phase)
 
-0. **Verify the GOLDm# contract spec** *(do this first — it may rewrite every
-   small-account number).* MT5 reports GOLDm# `trade_contract_size = 1.0` and
-   `volume_min = 0.1`, but the engine hardcodes `contract_size = 100`
-   (`paper_trading._DEFAULT_CONTRACT_SIZE`, `config.Settings.contract_size`) and
-   `broker_min_lot = 0.01`. If the broker spec is correct, **1.0 lot = 1 oz**, so
-   the real minimum position is **0.1 oz — ~10× smaller** than the engine models.
-   That would make the entire min-lot risk-of-ruin **~10× too pessimistic**: the
-   $107/$377 drawdowns and the `min_viable_balance ≈ $371` floor could really be
-   ~$40-50, and $100 accounts could be viable. Confirm against the broker's
-   contract specs and the live order path (`engineering/execution.py`) before
-   trusting any capital-floor conclusion. *(Investigation filed.)*
+0. **GOLDm# contract spec — RESOLVED & FIXED (2026-06-16).** Confirmed live via
+   MT5: GOLDm# is `trade_contract_size = 1.0` and `volume_min = 0.1` (XM Global).
+   The engine's old `contract_size = 100` / `broker_min_lot = 0.01` modeled a
+   1-oz minimum — 10× the real 0.1-oz floor — and so overstated small-account
+   drawdown **exactly 10×**. Now corrected across `config`, `sizing`, `backtest`,
+   `paper_trading`, `exposure` and `pipeline`: worst-case min-lot DD
+   $107→**$10.73**, `min_viable_balance` $371→**$42.86**, and every tier
+   $100–$1000 holds the 35% KPI. (The live order path already clamped to the real
+   `volume_min`, so live risk was never actually 10× off — only the simulated
+   backtest was.) **$100–$300 accounts are viable.** Full suite green (28/28).
 
 1. **Transaction-cost model in `SimulatedBroker`** — *implemented this branch.*
    Configurable spread (price units) + round-turn commission, charged per closed

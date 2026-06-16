@@ -146,8 +146,8 @@ def backtest(symbol: Optional[str] = None,
         on-disk ``drawdown_state.json``.
 
       * ``skip_below_min_lot`` is a small-account guard: when the risk-based lot
-        the account *wants* is below the broker minimum (0.01), the position
-        would otherwise be clamped UP to 0.01 and carry structurally-oversized
+        the account *wants* is below the broker minimum (0.1), the position
+        would otherwise be clamped UP to 0.1 and carry structurally-oversized
         risk. With this flag the trade is skipped instead — directly attacking
         the min-lot "risk of ruin" floor on undercapitalized accounts.
     """
@@ -208,6 +208,7 @@ def backtest(symbol: Optional[str] = None,
         enable_partial_tp=use_partial_tp,
     )
     broker = SimulatedBroker(paper_log_file=tmp_log, trailing=trail_mgr,
+                              contract_size=settings.contract_size,
                               spread=spread, commission_per_lot=commission_per_lot)
     open_positions: list[dict] = []  # {ticket, signal, entry, sl, tp, opened_at_idx}
 
@@ -232,8 +233,8 @@ def backtest(symbol: Optional[str] = None,
     cumulative_pnl = 0.0
 
     # ── Drawdown-circuit state (only used when use_dd_circuit=True) ───────────
-    contract_size = float(getattr(settings, "contract_size", 100.0))
-    broker_min_lot = float(getattr(settings, "broker_min_lot", 0.01))
+    contract_size = float(getattr(settings, "contract_size", 1.0))
+    broker_min_lot = float(getattr(settings, "broker_min_lot", 0.1))
     halt_thr = dd_halt_pct if dd_halt_pct is not None else settings.max_dd_pct
     flat_thr = dd_flatten_pct if dd_flatten_pct is not None else settings.dd_flatten_pct
     dd_peak_equity = starting_balance
@@ -484,12 +485,12 @@ def backtest(symbol: Optional[str] = None,
 
             # ── Sub-floor lot guard: skip trades the account can't size ─────
             # If the risk-based lot the account *wants* is below the broker
-            # minimum, the engine would clamp it UP to 0.01 and take oversized
+            # minimum, the engine would clamp it UP to min_lot and take oversized
             # risk. Skip instead so an undercapitalized account stays flat.
             if skip_below_min_lot and account_balance is not None and risk_pct > 0:
                 sl_dist = abs(entry - sl)
                 live_bal = max(0.0, starting_balance + cumulative_pnl)
-                desired_lot = (live_bal * risk_pct / 100.0 / (sl_dist * 100.0)
+                desired_lot = (live_bal * risk_pct / 100.0 / (sl_dist * contract_size)
                                if sl_dist > 0 else 0.0)
                 if desired_lot < broker_min_lot:
                     n_subfloor_skips += 1
@@ -508,6 +509,7 @@ def backtest(symbol: Optional[str] = None,
                     entry, sl,
                     account_balance=max(1.0, live_balance),
                     risk_percent=risk_pct,
+                    contract_size=contract_size, min_lot=broker_min_lot,
                     closed_trades=closed_so_far,
                 )
                 if info["reduced"]:
@@ -516,7 +518,9 @@ def backtest(symbol: Optional[str] = None,
             elif account_balance is not None and risk_percent is not None:
                 trade_lot = lot_size_calc(entry, sl,
                                            account_balance=starting_balance + cumulative_pnl,
-                                           risk_percent=risk_pct)
+                                           risk_percent=risk_pct,
+                                           contract_size=contract_size,
+                                           min_lot=broker_min_lot)
             else:
                 trade_lot = lot_size
 
@@ -790,11 +794,11 @@ def _write_multi_account_report(rows: list, *, symbol: str, bars: int,
                  f"{us['max_consecutive_losses']} |")
         L.append("")
         if u_dd > KPI_MAX_DD_PCT:
-            L.append(f"> Note: at ${int(bal)} the broker minimum lot (0.01) "
+            L.append(f"> Note: at ${int(bal)} the broker minimum lot (0.1) "
                      f"is a hard floor — the account cannot de-risk, so it "
-                     f"takes the same ~$107 absolute drawdown as every other "
+                     f"takes the same ~$10.73 absolute drawdown as every other "
                      f"account. That is the capital-floor constraint "
-                     f"(Section 2: `min_viable_balance` ≈ $371, "
+                     f"(Section 2: `min_viable_balance` ≈ $43, "
                      f"backtest-calibrated).")
             L.append("")
 

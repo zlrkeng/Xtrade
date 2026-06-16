@@ -6,8 +6,9 @@ Two ceilings on intended new orders:
      holds `max_concurrent_positions` open positions on the same symbol.
 
   2. Gross notional: rough USD-value cap across open positions + the incoming
-     one. Estimated as `lot * current_price * 100` per position (XAU contract
-     size = 100 oz). Default cap is 10x `account_balance` (10x leverage).
+     one. Estimated as `lot * current_price * contract_size` per position
+     (GOLDm# is broker-verified at 1 oz/lot). Default cap is 10x
+     `account_balance` (10x leverage).
 
 Wired as a precondition into `xtrade.engineering.execution.execute_trade` and
 called after the kill switch.
@@ -29,7 +30,7 @@ def check_exposure(intended_lot: float,
                     max_concurrent_positions: Optional[int] = None,
                     max_gross_notional: Optional[float] = None,
                     account_balance: Optional[float] = None,
-                    contract_size: float = 100.0,
+                    contract_size: float = 1.0,
                     ) -> tuple[bool, str]:
     """Return (allow, reason) for the intended new order.
 
@@ -37,8 +38,8 @@ def check_exposure(intended_lot: float,
     the dashboard / pipeline knows the current price. If you don't have one,
     pass the entry from the signal (close enough for a precondition check).
 
-    `contract_size` defaults to 100 (gold ounces per lot). Forex would be
-    100_000 or pass explicitly.
+    `contract_size` defaults to 1.0 (GOLDm#: 1 oz per lot, broker-verified).
+    Forex would be 100_000 — pass explicitly.
     """
     symbol = symbol or DEFAULTS.symbol
     max_concurrent_positions = (max_concurrent_positions

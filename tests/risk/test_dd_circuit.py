@@ -43,27 +43,28 @@ def main():
     r = TestRunner("dd_circuit")
 
     # ─── compute_floating_equity (PAPER) ─────────────────────────────────────
-    # 1 BUY position, 0.10 lot, entered at 2000, current 2010 → PnL = 10·0.10·100 = $100
+    # GOLDm# broker-verified contract_size = 1.0 (1 lot = 1 oz).
+    # 1 BUY position, 0.10 lot, entered at 2000, current 2010 → PnL = 10·0.10·1.0 = $1.00
     broker = _StubBroker([
         {"signal": "BUY",  "entry": 2000.0, "lot": 0.10, "ticket": 900_001},
         {"signal": "SELL", "entry": 2020.0, "lot": 0.05, "ticket": 900_002},
     ])
-    # SELL @ 2020, current 2010 → +10·0.05·100 = +50
+    # SELL @ 2020, current 2010 → +10·0.05·1.0 = +0.50
     eq, pnl, n = compute_floating_equity(
         mode="PAPER", account_balance=1000.0, broker=broker,
-        current_price=2010.0, contract_size=100.0,
+        current_price=2010.0, contract_size=1.0,
     )
-    r.case("PAPER floating PnL = 100 + 50 = $150",
-           got=round(pnl, 2), expected=150.0)
+    r.case("PAPER floating PnL = 1.00 + 0.50 = $1.50",
+           got=round(pnl, 2), expected=1.50)
     r.case("PAPER equity = balance + floating",
-           got=round(eq, 2), expected=1150.0)
+           got=round(eq, 2), expected=1001.50)
     r.case("PAPER n_positions reflects open list",
            got=n, expected=2)
 
     # No broker → 0 floating, equity = balance
     eq, pnl, n = compute_floating_equity(
         mode="PAPER", account_balance=500.0, broker=None,
-        current_price=2000.0, contract_size=100.0,
+        current_price=2000.0, contract_size=1.0,
     )
     r.case("PAPER no broker: floating=0, equity=balance",
            condition=(pnl == 0.0 and eq == 500.0 and n == 0))

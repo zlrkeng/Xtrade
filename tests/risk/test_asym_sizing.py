@@ -37,6 +37,20 @@ def main() -> int:
            got=count_consecutive_losses(trades, strategy_filter="A"),
            expected=2)
 
+    # ── lot_size_calc: broker-verified 1.0/0.1 convention ───────────────
+    # contract_size 1.0 → lot = risk_usd / sl_dist. $1000 @1%, $10 SL → 1.0 lot.
+    r.case("lot_size_calc: $1000 @1%, $10 SL → 1.0 lot (contract 1.0)",
+           got=lot_size_calc(2000.0, 1990.0, account_balance=1000.0, risk_percent=1.0),
+           expected=1.0)
+    # $100 @1%, $10 SL wants exactly 0.1 lot — the broker minimum.
+    r.case("lot_size_calc: $100 @1%, $10 SL → 0.1 lot (broker min)",
+           got=lot_size_calc(2000.0, 1990.0, account_balance=100.0, risk_percent=1.0),
+           expected=0.1)
+    # Sub-floor: $50 @1%, $10 SL wants 0.05 lot → clamped UP to the 0.1 min.
+    r.case("lot_size_calc: sub-floor clamps up to 0.1 min_lot",
+           got=lot_size_calc(2000.0, 1990.0, account_balance=50.0, risk_percent=1.0),
+           expected=0.1)
+
     # ── asymmetric_lot_size ─────────────────────────────────────────────
     base = lot_size_calc(2000.0, 1990.0, account_balance=10_000.0, risk_percent=1.0)
     lot, info = asymmetric_lot_size(2000.0, 1990.0,

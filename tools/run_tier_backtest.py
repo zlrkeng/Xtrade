@@ -18,17 +18,18 @@ Why this exists
   cold-starts empty for GOLDm#, while the range fetch reliably pulls history.
 * The four tiers are passed to ``backtest()`` as plain ``account_balance``
   floats, which feed position sizing only — they do **not** construct a
-  ``Settings``, so the $371 capital floor (``CapitalFloorError``) does not
+  ``Settings``, so the ~$43 capital floor (``CapitalFloorError``) does not
   block sub-floor accounts here. That is deliberate: the whole point is to
   measure what happens *below* the viable floor.
 
-Sizing note (why small tiers can look identical / ruinous)
-----------------------------------------------------------
-Lot size is risk-based, but clamps at the broker minimum **0.01 lot**. Below
-~$371 the risk-% budget already wants less than 0.01 lot, so every small
-account trades the *same* absolute size and takes the *same* dollar drawdown —
-which is a larger *percentage* of a smaller balance. That is the structural
-"risk of ruin" this report surfaces.
+Sizing note (why small tiers can look identical)
+------------------------------------------------
+Lot size is risk-based, but clamps at the broker minimum **0.1 lot** (GOLDm#
+``volume_min``). Below ~$270 the risk-% budget already wants less than 0.1 lot,
+so every small account trades the *same* absolute size and takes the *same*
+dollar drawdown — which is a larger *percentage* of a smaller balance. Under
+the broker-verified 1.0/0.1 spec that worst-case DD is only ~$10.73, so every
+tier $100+ still holds the 35% KPI.
 
 The live system adds an unrealized-drawdown circuit breaker
 (``xtrade.risk.dd_circuit``, halt@30% / flatten@33% of peak equity) that this
@@ -46,7 +47,7 @@ Modes
 Independent risk overlays (layer onto any mode):
     --dd-circuit     model the live drawdown breaker (halt@30%/flatten@33%)
     --skip-subfloor  capital-adequacy guard: skip trades the account is too
-                     small to size above the 0.01 broker min-lot
+                     small to size above the 0.1 broker min-lot
 
 CLI
 ---
@@ -254,7 +255,7 @@ def _print_risk_notes(rows: list[tuple[float, BacktestResult]]) -> None:
         print(f"  All tiers held Max Drawdown <= {KPI_MAX_DD_PCT:.0f}%.")
     print(f"  Capital floor (engine): min viable balance ~"
           f"${DEFAULTS.min_viable_balance():.0f} "
-          f"(broker min-lot 0.01 fixes worst-case DD ~"
+          f"(broker min-lot {DEFAULTS.broker_min_lot:g} fixes worst-case DD ~"
           f"${DEFAULTS.empirical_worst_dd_dollars:.0f}).")
     dd_modeled = any(r.filters_telemetry.get("use_dd_circuit") for _, r in rows)
     if dd_modeled:
@@ -382,7 +383,7 @@ def main(argv=None) -> int:
                         "xtrade.risk.dd_circuit inside the backtest.")
     p.add_argument("--skip-subfloor", action="store_true",
                    help="Capital-adequacy guard: skip trades whose risk-based lot "
-                        "would fall below the 0.01 broker minimum (i.e. the account "
+                        "would fall below the 0.1 broker minimum (i.e. the account "
                         "is too small to size the trade without oversizing).")
     p.add_argument("--spread", type=float, default=0.0,
                    help="Bid/ask spread in PRICE units charged per round-turn "

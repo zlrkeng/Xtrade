@@ -289,7 +289,7 @@ def phase3_risk_assessment(signals: Signals, data: MarketData,
                         if sinfo["reduced"]:
                             sizing_note = (f"ASYM: {sinfo['streak']} losses, "
                                             f"scale {sinfo['scale']} ({sinfo['base_lot']} → {sized_lot})")
-                        if sized_lot < 0.01:
+                        if sized_lot < settings.broker_min_lot:
                             allow = False
                             reason = "LOT_BELOW_MIN"
                         else:

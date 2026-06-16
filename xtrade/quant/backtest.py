@@ -104,6 +104,10 @@ def backtest(symbol: Optional[str] = None,
               use_kill_zone: bool = False,
               kill_zone_start_utc: int = 12,
               kill_zone_end_utc: int = 16,
+              use_dd_circuit: bool = False,
+              skip_below_min_lot: bool = False,
+              dd_halt_pct: Optional[float] = None,
+              dd_flatten_pct: Optional[float] = None,
               be_trigger_r: float = 1.0,
               trail_start_r: float = 1.5,
               partial_tp_r: float = 1.0,
@@ -125,6 +129,25 @@ def backtest(symbol: Optional[str] = None,
          SimulatedBroker.
 
     SL/TP are sized from H4 ATR(14) at the bar of entry.
+
+    Two opt-in risk features (both default OFF — no behavior change when unset):
+
+      * ``use_dd_circuit`` models the live unrealized-drawdown circuit breaker
+        (``xtrade.risk.dd_circuit``) inside the walk-forward. Each bar it marks
+        every open position to the bar close, tracks a peak-equity high-water
+        mark, and: HALTS new entries once floating drawdown >= ``dd_halt_pct``
+        (default ``settings.max_dd_pct``); FORCE-FLATTENS all open positions at
+        the bar close once drawdown >= ``dd_flatten_pct`` (default
+        ``settings.dd_flatten_pct``), then resets the high-water mark to the
+        post-flatten equity (the "manual reset & resume" live model). This is a
+        faithful, in-memory model of the live breaker — it never touches the
+        on-disk ``drawdown_state.json``.
+
+      * ``skip_below_min_lot`` is a small-account guard: when the risk-based lot
+        the account *wants* is below the broker minimum (0.01), the position
+        would otherwise be clamped UP to 0.01 and carry structurally-oversized
+        risk. With this flag the trade is skipped instead — directly attacking
+        the min-lot "risk of ruin" floor on undercapitalized accounts.
     """
     settings = settings or DEFAULTS
     symbol = symbol or settings.symbol
@@ -199,8 +222,19 @@ def backtest(symbol: Optional[str] = None,
     n_kill_zone_blocks = 0
     n_asym_reductions = 0
     n_partial_tps = 0
+    n_dd_halt_blocks = 0
+    n_dd_flatten_events = 0
+    n_subfloor_skips = 0
     equity_curve: list[float] = []
     cumulative_pnl = 0.0
+
+    # ── Drawdown-circuit state (only used when use_dd_circuit=True) ───────────
+    contract_size = float(getattr(settings, "contract_size", 100.0))
+    broker_min_lot = float(getattr(settings, "broker_min_lot", 0.01))
+    halt_thr = dd_halt_pct if dd_halt_pct is not None else settings.max_dd_pct
+    flat_thr = dd_flatten_pct if dd_flatten_pct is not None else settings.dd_flatten_pct
+    dd_peak_equity = starting_balance
+    dd_halt_active = False
 
     # Per-day caches so we don't recompute calc_prob_hl / calc_adr /
     # HTF structure for every H4 bar of the same trading day. (These
@@ -277,6 +311,33 @@ def backtest(symbol: Optional[str] = None,
                 else:
                     still_open.append(pos)
             open_positions = still_open
+
+            # ── (1b) Drawdown circuit: mark-to-market open risk, halt/flatten ─
+            if use_dd_circuit:
+                floating = 0.0
+                for pos in open_positions:
+                    d = 1.0 if pos["signal"] == "BUY" else -1.0
+                    floating += (d * (bar_close - pos["entry"])
+                                 * float(pos.get("lot", 0.0)) * contract_size)
+                equity_now = starting_balance + cumulative_pnl + floating
+                if equity_now > dd_peak_equity:
+                    dd_peak_equity = equity_now
+                dd_frac = (max(0.0, (dd_peak_equity - equity_now) / dd_peak_equity)
+                           if dd_peak_equity > 0 else 0.0)
+                if dd_frac >= flat_thr and open_positions:
+                    for pos in list(open_positions):
+                        closed, _m = broker.close(pos["ticket"], close_price=bar_close,
+                                                   paper_log_file=tmp_log)
+                        if closed:
+                            cumulative_pnl += float(closed.get("profit", 0.0))
+                    open_positions = []
+                    n_dd_flatten_events += 1
+                    # Manual-reset model: high-water restarts at post-flatten equity.
+                    dd_peak_equity = starting_balance + cumulative_pnl
+                    dd_halt_active = False
+                else:
+                    dd_halt_active = dd_frac >= halt_thr
+
             equity_curve.append(round(cumulative_pnl, 2))
 
             # ── (2) Compute signal from H4 slice up to this bar ──────────────
@@ -339,6 +400,11 @@ def backtest(symbol: Optional[str] = None,
             bars_tested += 1
 
             if hint_action not in ("BUY", "SELL") or conf < min_confidence:
+                continue
+
+            # ── Drawdown circuit: refuse new entries while halted ───────────
+            if use_dd_circuit and dd_halt_active:
+                n_dd_halt_blocks += 1
                 continue
 
             # ── Kill-zone session filter: only trade London/NY overlap ──────
@@ -412,6 +478,19 @@ def backtest(symbol: Optional[str] = None,
             else:
                 sl = round(entry + sl_atr_mult * atr_val, 2)
                 tp = round(entry - tp_atr_mult * atr_val, 2)
+
+            # ── Sub-floor lot guard: skip trades the account can't size ─────
+            # If the risk-based lot the account *wants* is below the broker
+            # minimum, the engine would clamp it UP to 0.01 and take oversized
+            # risk. Skip instead so an undercapitalized account stays flat.
+            if skip_below_min_lot and account_balance is not None and risk_pct > 0:
+                sl_dist = abs(entry - sl)
+                live_bal = max(0.0, starting_balance + cumulative_pnl)
+                desired_lot = (live_bal * risk_pct / 100.0 / (sl_dist * 100.0)
+                               if sl_dist > 0 else 0.0)
+                if desired_lot < broker_min_lot:
+                    n_subfloor_skips += 1
+                    continue
 
             # ── Position sizing: fixed lot, risk-based, or asymmetric ───────
             if use_asym_sizing:
@@ -490,6 +569,11 @@ def backtest(symbol: Optional[str] = None,
                 "kill_zone_blocks": n_kill_zone_blocks,
                 "asym_reductions": n_asym_reductions,
                 "partial_tps": n_partial_tps,
+                "dd_halt_blocks": n_dd_halt_blocks,
+                "dd_flatten_events": n_dd_flatten_events,
+                "subfloor_skips": n_subfloor_skips,
+                "use_dd_circuit": use_dd_circuit,
+                "skip_below_min_lot": skip_below_min_lot,
                 "use_regime_filter": use_regime_filter,
                 "use_volume_veto": use_volume_veto,
                 "use_trailing_stop": use_trailing_stop,

@@ -108,6 +108,8 @@ def backtest(symbol: Optional[str] = None,
               skip_below_min_lot: bool = False,
               dd_halt_pct: Optional[float] = None,
               dd_flatten_pct: Optional[float] = None,
+              spread: float = 0.0,
+              commission_per_lot: float = 0.0,
               be_trigger_r: float = 1.0,
               trail_start_r: float = 1.5,
               partial_tp_r: float = 1.0,
@@ -205,7 +207,8 @@ def backtest(symbol: Optional[str] = None,
         partial_tp_fraction=partial_tp_fraction,
         enable_partial_tp=use_partial_tp,
     )
-    broker = SimulatedBroker(paper_log_file=tmp_log, trailing=trail_mgr)
+    broker = SimulatedBroker(paper_log_file=tmp_log, trailing=trail_mgr,
+                              spread=spread, commission_per_lot=commission_per_lot)
     open_positions: list[dict] = []  # {ticket, signal, entry, sl, tp, opened_at_idx}
 
     starting_balance = float(account_balance if account_balance is not None
@@ -554,6 +557,7 @@ def backtest(symbol: Optional[str] = None,
         stats["ending_balance"] = round(starting_balance + cumulative_pnl, 2)
         stats["return_pct"] = round(cumulative_pnl / starting_balance * 100.0, 2) \
             if starting_balance > 0 else 0.0
+        stats["total_cost"] = round(broker.total_cost, 2)
 
         return BacktestResult(
             stats=stats, trades=trades_closed,

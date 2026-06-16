@@ -168,7 +168,7 @@ _FILTERS_FOR_MODE = {
 
 
 def _base_kwargs(*, timeframe, hold, kz_start, kz_end,
-                 dd_circuit, skip_subfloor) -> dict:
+                 dd_circuit, skip_subfloor, spread=0.0, commission=0.0) -> dict:
     """Shared backtest kwargs that are orthogonal to the filter mode."""
     kw = dict(
         timeframe=timeframe,
@@ -176,6 +176,8 @@ def _base_kwargs(*, timeframe, hold, kz_start, kz_end,
         kill_zone_end_utc=kz_end,
         use_dd_circuit=dd_circuit,
         skip_below_min_lot=skip_subfloor,
+        spread=spread,
+        commission_per_lot=commission,
     )
     if hold is not None:
         kw["max_holdtime_bars"] = hold
@@ -211,6 +213,16 @@ def _print_table(title: str, rows: list[tuple[float, BacktestResult]]) -> None:
               f"{_rr(s):>7.2f} | {s['max_drawdown']:>9.2f} | {dd_pct:>7.1f}% | "
               f"{s.get('return_pct', 0.0):>+7.1f}% | {_verdict(dd_pct)}")
     print("=" * 78)
+    # Transaction-cost footer — only when costs are charged.
+    if any(r.stats.get("total_cost") for _, r in rows):
+        print("  transaction cost (spread + commission, charged in PnL above):")
+        for bal, res in rows:
+            s = res.stats
+            tc = s.get("total_cost", 0.0)
+            drag = (tc / s["starting_balance"] * 100.0) if s.get("starting_balance") else 0.0
+            per = (tc / s["total"]) if s.get("total") else 0.0
+            print(f"    ${int(bal):>5}: total ${tc:>8.2f}  ({drag:>4.1f}% of balance, "
+                  f"${per:.2f}/trade over {s['total']} trades)")
     # Risk-feature telemetry footer — only when dd-circuit or sub-floor fired.
     fired = any(
         r.filters_telemetry.get(k) for _, r in rows
@@ -372,6 +384,12 @@ def main(argv=None) -> int:
                    help="Capital-adequacy guard: skip trades whose risk-based lot "
                         "would fall below the 0.01 broker minimum (i.e. the account "
                         "is too small to size the trade without oversizing).")
+    p.add_argument("--spread", type=float, default=0.0,
+                   help="Bid/ask spread in PRICE units charged per round-turn "
+                        "(GOLDm# live ~0.32 $/oz). Default 0 = cost-free.")
+    p.add_argument("--commission", type=float, default=0.0,
+                   help="Round-turn commission in account currency per 1.0 lot. "
+                        "Default 0 (GOLDm# is spread-only; set for raw/ECN accounts).")
     p.add_argument("--ablation", action="store_true",
                    help="Per-filter ablation: run baseline, each of the 7 filters "
                         "alone, and all-on at a single balance; rank each filter's "
@@ -385,6 +403,7 @@ def main(argv=None) -> int:
         timeframe=args.timeframe, hold=args.hold,
         kz_start=args.kz_start, kz_end=args.kz_end,
         dd_circuit=args.dd_circuit, skip_subfloor=args.skip_subfloor,
+        spread=args.spread, commission=args.commission,
     )
     feature_tags = []
     if args.dd_circuit:
@@ -392,11 +411,13 @@ def main(argv=None) -> int:
     if args.skip_subfloor:
         feature_tags.append("sub-floor guard")
     feature_str = (" + " + " + ".join(feature_tags)) if feature_tags else ""
+    cost_str = (f" | costs: spread ${args.spread:g}/oz, comm ${args.commission:g}/lot"
+                if (args.spread or args.commission) else " | costs: NONE (gross)")
 
     print(f"Tier backtest — {args.symbol} {args.timeframe}, ~{args.years}y window")
     print(f"Config: SL {args.sl}xATR | TP {args.tp}xATR | min-conf "
           f"{args.min_conf} | risk {args.risk}%/trade | "
-          f"kz {args.kz_start}-{args.kz_end} UTC{feature_str}")
+          f"kz {args.kz_start}-{args.kz_end} UTC{feature_str}{cost_str}")
     if args.ablation:
         print(f"Ablation: each filter alone @ ${int(args.ablation_balance)}")
     else:

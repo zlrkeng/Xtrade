@@ -72,10 +72,20 @@ class SimulatedBroker:
     def __init__(self, paper_log_file: Optional[str] = None, *,
                  slippage_pct: float = 0.0,
                  contract_size: float = _DEFAULT_CONTRACT_SIZE,
+                 spread: float = 0.0,
+                 commission_per_lot: float = 0.0,
                  trailing: Optional[TrailingStopManager] = None):
         self.paper_log_file = paper_log_file or DEFAULTS.paper_trade_log_file
         self.slippage_pct = float(slippage_pct)
         self.contract_size = float(contract_size)
+        # Transaction-cost model. Both default to 0.0 so cost modeling is opt-in
+        # (existing paper/backtest behavior and golden-value tests are unchanged
+        # until a caller supplies real broker figures).
+        #   spread             — bid/ask spread in PRICE units (e.g. $/oz gold).
+        #   commission_per_lot — round-turn commission in account currency / lot.
+        self.spread = float(spread)
+        self.commission_per_lot = float(commission_per_lot)
+        self.total_cost = 0.0  # cumulative transaction cost charged this session
         self._next_ticket = self._next_ticket_from_log()
         # Structure-based trailing stop. Default config: BE at +1R, then
         # ratchet behind swings once the move extends past +1.5R.
@@ -93,6 +103,17 @@ class SimulatedBroker:
             return max(tickets, default=_PAPER_TICKET_BASE - 1) + 1
         except Exception:
             return _PAPER_TICKET_BASE
+
+    def _round_turn_cost(self, lot: float) -> float:
+        """Transaction cost (account currency) for trading ``lot`` lots.
+
+        Charges the FULL bid/ask spread once over the open→close cycle plus the
+        round-turn commission. Spread is in price units, so its dollar cost is
+        ``spread × contract_size × lot`` (e.g. $0.32/oz × 100 × 0.01 = $0.32 for
+        a one-ounce round turn). When ``spread`` and ``commission_per_lot`` are
+        both 0 (the default) this returns 0 and PnL is unchanged.
+        """
+        return (self.spread * self.contract_size + self.commission_per_lot) * float(lot)
 
     # ── callable: matches execute_trade signature ─────────────────────────────
 
@@ -251,6 +272,8 @@ class SimulatedBroker:
         direction = 1 if opener["signal"] == "BUY" else -1
         gross = (direction * (float(close_price) - float(opener["entry"]))
                  * float(lot) * self.contract_size)
+        cost = self._round_turn_cost(lot)
+        self.total_cost += cost
         record = {
             "ts": datetime.now().isoformat(),
             "ticket": ticket,
@@ -259,7 +282,7 @@ class SimulatedBroker:
             "entry": float(opener["entry"]),
             "close": round(float(close_price), 2),
             "lot": float(lot),
-            "profit": round(gross, 2),
+            "profit": round(gross - cost, 2),
             "r_multiple": r_multiple,
             "mode": "PAPER",
             "symbol": opener.get("symbol", DEFAULTS.symbol),
@@ -342,11 +365,15 @@ class SimulatedBroker:
 
         direction = 1 if open_pos["signal"] == "BUY" else -1
         remaining_lot = max(0.0, float(open_pos["lot"]) - partial_lot)
+        # partial_pnl is already net of its own transaction cost; charge only the
+        # remaining lot's round-turn cost here.
+        cost = self._round_turn_cost(remaining_lot)
+        self.total_cost += cost
         gross_pnl = (
             direction * (float(close_price) - float(open_pos["entry"]))
             * remaining_lot * self.contract_size
         ) + partial_pnl
-        pnl = round(gross_pnl, 2)
+        pnl = round(gross_pnl - cost, 2)
 
         ts_open = open_pos.get("ts", "")
         try:

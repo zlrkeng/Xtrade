@@ -331,7 +331,10 @@ def update_sl_mt5(ticket: int, new_sl: float, *, symbol: Optional[str] = None):
         return None, "MT5 not available"
 
     from xtrade.config import DEFAULTS
-    from xtrade.engineering.mt5_client import ensure_mt5
+    try:
+        from xtrade.data import ensure_mt5                     # dashboard: data layer
+    except ImportError:                                        # engine: no xtrade.data pkg
+        from xtrade.engineering.mt5_client import ensure_mt5
 
     if not ensure_mt5():
         return None, "MT5 disconnected"

@@ -47,6 +47,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from xtrade import symbols
+
 
 # Field names whose mutation must re-run the capital-floor validator.
 _CAPITAL_FLOOR_KEYS = frozenset({
@@ -113,13 +115,15 @@ class Settings:
     dd_flatten_pct: float = 0.33      # force_flat_all + persistent override
     dd_state_file: str = "drawdown_state.json"
 
-    # Contract economics used for floating-PnL math (dd_circuit) and sizing.
-    # GOLDm# is broker-verified: 1.0 lot = 1 oz (mt5.order_calc_profit on a $100
-    # move returns $100 for 1.0 lot), and the broker's volume_min is 0.1 lot.
-    # The previous 100 / 0.01 convention modeled a 1-oz floor — 10x the real
-    # 0.1-oz minimum — which overstated small-account drawdown ~10x.
-    contract_size: float = 1.0        # GOLDm#: 1 lot = 1 oz (broker-verified)
-    broker_min_lot: float = 0.1       # GOLDm# volume_min (broker-verified)
+    # Contract economics for floating-PnL math (dd_circuit) and sizing.
+    # SINGLE SOURCE OF TRUTH: these are NOT hardcoded — they are resolved from
+    # the per-symbol registry (xtrade.symbols) in __post_init__ off ``symbol``
+    # unless explicitly overridden at construction. For GOLDm# this yields the
+    # broker-verified 1.0 oz/lot contract and 0.1 volume_min; the old hardcoded
+    # 100 / 0.01 convention modeled a 1-oz floor (10x the real 0.1-oz minimum)
+    # and overstated small-account drawdown ~10x — the bug this registry kills.
+    contract_size: float | None = None   # resolved from symbols.contract_size(symbol)
+    broker_min_lot: float | None = None  # resolved from symbols.min_lot(symbol)
     # Capital-floor calibration. ``empirical_worst_dd_dollars`` is the
     # worst-case ABSOLUTE drawdown (USD) of the upgraded strategy on a
     # minimum-lot (0.1) position series — measured at $10.73 in the 5-year
@@ -152,6 +156,15 @@ class Settings:
     # ─── Capital-floor validation ────────────────────────────────────────────
 
     def __post_init__(self):
+        # Resolve per-symbol contract economics from the single-source-of-truth
+        # registry (xtrade.symbols) unless explicitly overridden at construction.
+        # This eliminates the hardcoded contract/min-lot globals: the values now
+        # flow from one place, so the engine and dashboard can never re-diverge
+        # on instrument metadata (the GOLDm# 10x-bug class).
+        if self.contract_size is None:
+            self.contract_size = symbols.contract_size(self.symbol)
+        if self.broker_min_lot is None:
+            self.broker_min_lot = symbols.min_lot(self.symbol)
         ok, reason = self.validate_capital_floor()
         if not ok:
             raise CapitalFloorError(reason)

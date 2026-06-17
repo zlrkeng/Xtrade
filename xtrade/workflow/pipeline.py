@@ -42,6 +42,7 @@ from xtrade.risk.htf_confluence import htf_confluence
 from xtrade.risk.news_filter import check_news_filter
 from xtrade.risk.regime import detect_volatility_regime, regime_entry_gate
 from xtrade.risk.sizing import asymmetric_lot_size, lot_size_calc
+from xtrade import symbols
 from xtrade.risk.stops import calc_atr_stop
 from datetime import UTC, datetime
 
@@ -285,6 +286,9 @@ def phase3_risk_assessment(signals: Signals, data: MarketData,
                             account_balance=settings.account_balance,
                             risk_percent=settings.risk_percent,
                             closed_trades=closed,
+                            contract_size=symbols.contract_size(settings.symbol),
+                            usd_factor=symbols.usd_pnl_factor(settings.symbol, signals.entry),
+                            min_lot=symbols.min_lot(settings.symbol),
                         )
                         if sinfo["reduced"]:
                             sizing_note = (f"ASYM: {sinfo['streak']} losses, "

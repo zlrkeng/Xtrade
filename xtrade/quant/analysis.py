@@ -63,6 +63,7 @@ from xtrade.risk.stops import calc_atr_stop, calc_stop_hunt, calc_exec_rr_guide
 from xtrade.risk.regime import detect_volatility_regime
 from xtrade.risk.news_filter import check_news_filter
 from xtrade.risk.sizing import lot_size_calc
+from xtrade import symbols
 from xtrade.portfolio.session import calc_session_status, calc_time_status
 
 
@@ -341,7 +342,10 @@ def analyze(
     else:
         entry_p = sl_p = tp1_p = tp2_p = tp3_p = 0
     lot = (lot_size_calc(entry_p, sl_p, account_balance=s.account_balance,
-                         risk_percent=s.risk_percent)
+                         risk_percent=s.risk_percent,
+                         contract_size=symbols.contract_size(s.symbol),
+                         usd_factor=symbols.usd_pnl_factor(s.symbol, entry_p),
+                         min_lot=symbols.min_lot(s.symbol))
            if signal != "WAIT" else 0)
 
     return Analysis(

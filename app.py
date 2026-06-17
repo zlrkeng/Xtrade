@@ -83,6 +83,7 @@ from xtrade.quant.signals import (
     build_scenario_plan,
 )
 from xtrade.quant.decision import ai_decision_engine
+from xtrade import symbols
 
 # Stage 3 — Risk core extracted to xtrade.risk.*
 from xtrade.risk.sizing import lot_size_calc as _xt_lot_size_calc
@@ -166,7 +167,10 @@ def analyze_volume_v2(df):
     return _xt_analyze_volume_v2(df, mfi_overbought=MFI_OVERBOUGHT, mfi_oversold=MFI_OVERSOLD)
 
 def lot_size_calc(entry, sl):
-    return _xt_lot_size_calc(entry, sl, account_balance=ACCOUNT_BALANCE, risk_percent=RISK_PERCENT)
+    return _xt_lot_size_calc(entry, sl, account_balance=ACCOUNT_BALANCE, risk_percent=RISK_PERCENT,
+                             contract_size=symbols.contract_size(SYMBOL),
+                             usd_factor=symbols.usd_pnl_factor(SYMBOL, entry),
+                             min_lot=symbols.min_lot(SYMBOL))
 
 # ═══════════════════════════════════════════════════════
 # DATA FUNCTIONS (unchanged from v4)

@@ -136,6 +136,17 @@ class Settings:
     # capital floor on a LIVE account violates the firm's KPI.
     allow_undercapitalized: bool = False
 
+    # ─── P1 — Trade management (xtrade.risk.trade_manager) ───────────────────
+    # Textbook exit discipline enforced identically across paper / replay /
+    # backtest (and, in P1.5, live) by the pure TradeManager decision module.
+    tp1_r: float = 1.0                     # TP1 at 1:1 R; caller resolves min(R, nearest pivot)
+    tp1_close_fraction: float = 0.5        # fraction closed at TP1 (banks profit -> risk-free runner)
+    move_to_be: bool = True                # move SL to break-even once TP1 fills
+    be_offset: float = 0.0                 # BE price = entry +/- be_offset (price units; cover spread)
+    trail_enabled: bool = True             # trail SL behind protected swings after BE
+    trail_atr_mult: float = 0.5            # ATR buffer left beyond the wick when trailing
+    pyramid_add_risk_factor: float = 0.5   # 2nd/3rd adds (<= max_concurrent_positions) sized at this x base
+
     # ─── Section 2 — infrastructure health monitor ───────────────────────────
     daemon_heartbeat_file: str = "daemon_heartbeat.json"
     daemon_heartbeat_max_age_sec: float = 120.0   # 2× default 30s interval + grace

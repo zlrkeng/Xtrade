@@ -42,6 +42,7 @@ from xtrade.risk.htf_confluence import htf_confluence
 from xtrade.risk.news_filter import check_news_filter
 from xtrade.risk.regime import detect_volatility_regime, regime_entry_gate
 from xtrade.risk.sizing import asymmetric_lot_size, lot_size_calc
+from xtrade.risk.trade_manager import classify_entry
 from xtrade import symbols
 from xtrade.risk.stops import calc_atr_stop
 from datetime import UTC, datetime
@@ -281,6 +282,15 @@ def phase3_risk_assessment(signals: Signals, data: MarketData,
                                        if "profit" in t and t.get("event") != "PARTIAL_TP"]
                         except Exception:
                             closed = []
+                        # Pyramiding guard: 2nd/3rd adds size at half risk (the
+                        # hard count cap is enforced separately by risk.exposure
+                        # in execute_trade). Falls back to 0 (full risk) w/o MT5.
+                        try:
+                            from xtrade.engineering.execution import get_positions
+                            _n_open = len(get_positions(symbol=settings.symbol))
+                        except Exception:
+                            _n_open = 0
+                        _add = classify_entry(_n_open)
                         sized_lot, sinfo = asymmetric_lot_size(
                             signals.entry, signals.sl,
                             account_balance=settings.account_balance,
@@ -289,10 +299,14 @@ def phase3_risk_assessment(signals: Signals, data: MarketData,
                             contract_size=symbols.contract_size(settings.symbol),
                             usd_factor=symbols.usd_pnl_factor(settings.symbol, signals.entry),
                             min_lot=symbols.min_lot(settings.symbol),
+                            risk_factor=_add.risk_factor,
                         )
                         if sinfo["reduced"]:
                             sizing_note = (f"ASYM: {sinfo['streak']} losses, "
                                             f"scale {sinfo['scale']} ({sinfo['base_lot']} → {sized_lot})")
+                        if _add.is_add:
+                            sizing_note = ((sizing_note + " | " if sizing_note else "")
+                                            + f"PYRAMID {_add.reason}")
                         if sized_lot < settings.broker_min_lot:
                             allow = False
                             reason = "LOT_BELOW_MIN"

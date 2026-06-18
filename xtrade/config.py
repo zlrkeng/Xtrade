@@ -112,7 +112,12 @@ class Settings:
     # firm's 35% MaxDD KPI so the circuit fires before the KPI is breached.
     dd_warn_pct: float = 0.20         # log + dashboard banner only
     max_dd_pct: float = 0.30          # halt new entries
-    dd_flatten_pct: float = 0.33      # force_flat_all + persistent override
+    # The autonomous force-flat threshold is NOT a magic number: __post_init__
+    # derives it as ``kpi_max_dd_fraction - dd_safety_margin`` (0.35 - 0.02 =
+    # 0.33), so the flatten ALWAYS sits a fixed margin BELOW the firm's 35%
+    # MaxDD KPI by construction. Pass dd_flatten_pct explicitly only in tests.
+    dd_flatten_pct: float | None = None   # derived from the KPI (see __post_init__)
+    dd_safety_margin: float = 0.02        # flatten = kpi_max_dd_fraction - this
     dd_state_file: str = "drawdown_state.json"
 
     # Contract economics for floating-PnL math (dd_circuit) and sizing.
@@ -176,6 +181,11 @@ class Settings:
             self.contract_size = symbols.contract_size(self.symbol)
         if self.broker_min_lot is None:
             self.broker_min_lot = symbols.min_lot(self.symbol)
+        # Anchor the autonomous force-flat threshold to the MaxDD KPI: it sits a
+        # fixed safety margin below the KPI by construction (0.35 - 0.02 = 0.33),
+        # so the circuit force-flattens BEFORE the firm's KPI is ever breached.
+        if self.dd_flatten_pct is None:
+            self.dd_flatten_pct = round(self.kpi_max_dd_fraction - self.dd_safety_margin, 4)
         ok, reason = self.validate_capital_floor()
         if not ok:
             raise CapitalFloorError(reason)

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Optional
 
@@ -224,7 +225,10 @@ def force_flat_all(*, mode: str = "LIVE",
             results.append({"ticket": int(ticket), "ok": res is not None, "message": str(msg)})
     else:  # PAPER
         # Lazy imports
-        from xtrade.engineering.mt5_client import TF_MAP, get_ohlcv
+        try:
+            from xtrade.data import TF_MAP, get_ohlcv          # dashboard: data layer
+        except ImportError:                                    # engine: no xtrade.data pkg
+            from xtrade.engineering.mt5_client import TF_MAP, get_ohlcv
         from xtrade.workflow.paper_trading import SimulatedBroker
 
         if paper_broker is None:
@@ -264,3 +268,67 @@ def force_flat_all(*, mode: str = "LIVE",
     force_flat()
 
     return {"mode": mode, "closed": results, "state": state, "summary": summary}
+
+
+# ─── Consolidated verdict (P1.4) ─────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class KillSwitchVerdict:
+    """The firm's single consolidated kill-switch verdict (realized + unrealized)."""
+    allow: bool          # False -> reject new entries
+    tier: str            # OVERRIDE | REALIZED | DD_FLATTEN | DD_HALT | DD_WARN | OK
+    reason: str
+    flatten: bool        # True -> the autonomous force-flat tier fired (close all)
+
+
+def assess_kill_switch(*, mode: str = "LIVE", symbol: Optional[str] = None,
+                        trade_log_file: Optional[str] = None,
+                        broker=None, current_price: Optional[float] = None,
+                        account_balance: Optional[float] = None,
+                        update_state: bool = True) -> KillSwitchVerdict:
+    """The ONE kill-switch verdict every ``execute_trade`` runs as its hard
+    precondition. Evaluates the tiers in priority order, returning the first
+    blocking one (or OK):
+
+      0. OVERRIDE   — manual / persistent force-flat sentinel set.
+      1. REALIZED   — daily realized-loss cap OR consecutive-loss halt
+                      (``check_kill_switch``: the closed-trade tiers).
+      2. UNREALIZED — floating-equity drawdown vs the peak high-water mark
+                      (``check_drawdown_circuit``): DD_WARN (allow) /
+                      DD_HALT (block) / DD_FLATTEN (block + ``flatten=True``).
+
+    The DD_FLATTEN threshold is the **35% MaxDD KPI minus a safety margin**
+    (``Settings.dd_flatten_pct = kpi_max_dd_fraction - dd_safety_margin``), so the
+    autonomous halt always fires strictly before the firm's KPI is breached.
+    Callers reject new entries when ``allow`` is False; when ``flatten`` is True
+    they also ``force_flat_all`` (the daemon's ``auto_flatten_if_breached`` does
+    this autonomously).
+    """
+    # Tier 0 — force-flat override (in-process sentinel or persistent state file).
+    if runtime_override_active():
+        return KillSwitchVerdict(allow=False, tier="OVERRIDE", flatten=False,
+                                 reason="force-flat override active (manual / persistent)")
+
+    # Tiers 1-2 — realized PnL (daily-loss cap, consecutive-loss halt).
+    ok, reason = check_kill_switch(trade_log_file=trade_log_file,
+                                    account_balance=account_balance)
+    if not ok:
+        return KillSwitchVerdict(allow=False, tier="REALIZED", reason=reason, flatten=False)
+
+    # Tier 3 — unrealized floating drawdown vs peak. Lazy import: dd_circuit
+    # imports kill_switch.force_flat_all lazily, so a top-level import here would
+    # risk a cycle.
+    from xtrade.risk.dd_circuit import (
+        check_drawdown_circuit, DD_FLATTEN, DD_HALT, DD_WARN,
+    )
+    dd = check_drawdown_circuit(mode=mode, symbol=symbol, broker=broker,
+                                 current_price=current_price,
+                                 account_balance=account_balance,
+                                 update_state=update_state)
+    if dd.status == DD_FLATTEN:
+        return KillSwitchVerdict(allow=False, tier="DD_FLATTEN", reason=dd.reason, flatten=True)
+    if dd.status == DD_HALT:
+        return KillSwitchVerdict(allow=False, tier="DD_HALT", reason=dd.reason, flatten=False)
+    if dd.status == DD_WARN:
+        return KillSwitchVerdict(allow=True, tier="DD_WARN", reason=dd.reason, flatten=False)
+    return KillSwitchVerdict(allow=True, tier="OK", reason=dd.reason, flatten=False)

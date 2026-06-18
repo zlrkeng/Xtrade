@@ -47,24 +47,16 @@ def execute_trade(signal, entry, sl, tp, lot_size, *, symbol=None, trade_log_fil
     # module's surface stable). Order matters: cheapest / most-decisive
     # checks first. Each gate returns 🚫 <gate>: <reason> on rejection. ──
     if not skip_risk_checks:
-        from xtrade.risk.kill_switch import check_kill_switch, runtime_override_active
-        from xtrade.risk.dd_circuit import check_drawdown_circuit
+        from xtrade.risk.kill_switch import assess_kill_switch
         from xtrade.risk.exposure import check_exposure
         from xtrade.portfolio.compliance import check_compliance
 
-        # 1. Runtime / persistent force-flat override
-        if runtime_override_active():
-            return None, "🚫 Kill switch: runtime override active (force_flat called)"
-
-        # 2. Realized-PnL kill switch (daily loss, consec losses)
-        ok, reason = check_kill_switch(trade_log_file=trade_log_file)
-        if not ok:
-            return None, f"🚫 Kill switch: {reason}"
-
-        # 3. Unrealized-DD circuit breaker (Section 2)
-        dd_verdict = check_drawdown_circuit(mode="LIVE", symbol=symbol)
-        if not dd_verdict.allow:
-            return None, f"🚫 {dd_verdict.reason}"
+        # Tiers 0-2 consolidated into ONE verdict (P1.4): force-flat override,
+        # realized daily-loss / consecutive-loss, and the unrealized-DD circuit
+        # (whose FLATTEN threshold = the 35% MaxDD KPI minus a safety margin).
+        ks = assess_kill_switch(mode="LIVE", symbol=symbol, trade_log_file=trade_log_file)
+        if not ks.allow:
+            return None, f"🚫 Kill switch [{ks.tier}]: {ks.reason}"
 
         # 4. Infrastructure health (opt-in via Settings.require_health_checks)
         if DEFAULTS.require_health_checks:

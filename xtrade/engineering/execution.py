@@ -228,6 +228,82 @@ def close_pos(ticket, *, symbol=None, trade_log_file=None):
     return None, f"Err {res.retcode}"
 
 
+def partial_close_pos(ticket, lot, *, symbol=None, trade_log_file=None):
+    """Close PART of a live position (``lot`` < the position's volume). The
+    remaining volume stays open under the same ticket; a PARTIAL_TP record is
+    booked to the trade log. Used by the P1.5 live-management loop for TP1
+    scale-outs. Returns ``(result, message)``.
+    """
+    from xtrade import symbols
+    symbol = symbol or DEFAULTS.symbol
+    trade_log_file = trade_log_file or DEFAULTS.trade_log_file
+    if not ensure_mt5():
+        return None, "MT5 disconnected"
+    pos = mt5.positions_get(ticket=ticket)
+    if not pos:
+        return None, "Not found"
+    p = pos[0]
+    close_lot = round(min(float(lot), float(p.volume)), 2)
+    if close_lot <= 0:
+        return None, "Nothing to close"
+    is_buy = p.type == mt5.POSITION_TYPE_BUY
+    otype = mt5.ORDER_TYPE_SELL if is_buy else mt5.ORDER_TYPE_BUY
+    si = mt5.symbol_info(symbol)
+    digits = si.digits if si else 2
+    tick = mt5.symbol_info_tick(symbol)
+    if tick is None:
+        return None, "Cannot get tick"
+    price = round(tick.bid if is_buy else tick.ask, digits)
+
+    fill_mode = mt5.ORDER_FILLING_IOC
+    if si:
+        fm = si.filling_mode
+        if fm & mt5.SYMBOL_FILLING_FOK:
+            fill_mode = mt5.ORDER_FILLING_FOK
+        elif fm & mt5.SYMBOL_FILLING_IOC:
+            fill_mode = mt5.ORDER_FILLING_IOC
+        else:
+            fill_mode = mt5.ORDER_FILLING_RETURN
+
+    req = {
+        "action": mt5.TRADE_ACTION_DEAL,
+        "symbol": symbol,
+        "volume": close_lot,
+        "type": otype,
+        "position": ticket,
+        "price": price,
+        "deviation": 20,
+        "magic": 234000,
+        "comment": "WINTERv4_PartialTP",
+        "type_time": mt5.ORDER_TIME_GTC,
+        "type_filling": fill_mode,
+    }
+    res = mt5.order_send(req)
+    if res.retcode != mt5.TRADE_RETCODE_DONE:
+        return None, f"Partial close error {res.retcode}: {res.comment}"
+
+    direction = 1 if is_buy else -1
+    gross = (direction * (price - p.price_open) * close_lot
+             * symbols.contract_size(symbol) * symbols.usd_pnl_factor(symbol, price))
+    save_trade_log(
+        {
+            "ts": datetime.now().isoformat(),
+            "ticket": ticket,
+            "event": "PARTIAL_TP",
+            "signal": "BUY" if is_buy else "SELL",
+            "entry": p.price_open,
+            "close": price,
+            "lot": close_lot,
+            "profit": round(gross, 2),
+            "mode": "LIVE",
+            "symbol": symbol,
+            "result": "PARTIAL_WIN" if gross > 0 else "PARTIAL_LOSS" if gross < 0 else "PARTIAL_BE",
+        },
+        trade_log_file=trade_log_file,
+    )
+    return res, f"✅ [LIVE] Partial close {close_lot}lot of #{ticket} @{price} (P/L ~${gross:+.2f})"
+
+
 def get_mt5_deal_history(symbol, days=30):
     """Pull MT5 deal history for the past N days."""
     try:

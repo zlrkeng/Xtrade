@@ -137,6 +137,24 @@ def tick(mode: str = "LIVE", *,
                                "health_failed": [c.name for c in health.failed]})
 
     if ok:
+        # P1.5 — when armed, manage open positions (break-even -> trail ->
+        # partial-TP). Gated so a default LIVE deployment
+        # (enable_live_management=False) does no extra work; best-effort so a
+        # management error can never break the kill-switch tick.
+        if mode == "PAPER" or DEFAULTS.enable_live_management:
+            try:
+                from xtrade.workflow.live_management import (
+                    fetch_management_context, manage_open_positions,
+                )
+                ctx = fetch_management_context(symbol)
+                if ctx is not None:
+                    mgmt = manage_open_positions(mode=mode, symbol=symbol, **ctx)
+                    if mgmt.get("managed"):
+                        tickets = [m["ticket"] for m in mgmt["managed"]]
+                        _log(f"[{mode}] MANAGE — {len(tickets)} position(s) updated: {tickets}",
+                             log_file)
+            except Exception as exc:
+                _log(f"[{mode}] manage_open_positions error (non-fatal): {exc}", log_file)
         if not quiet_armed:
             _log(f"[{mode}] ARMED — {reason}", log_file)
         if health.ok:

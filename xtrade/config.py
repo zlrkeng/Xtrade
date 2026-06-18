@@ -159,6 +159,10 @@ class Settings:
     # If True, execute_trade refuses new orders unless every health check
     # passes. Dashboard flips this on once the kill_switch_loop daemon is up.
     require_health_checks: bool = False
+    # P1.5 — opt-in LIVE trade-management loop (manage_open_positions). When
+    # False the daemon NEVER modifies a live stop or scales out a live
+    # position; paper management always runs. A hard safety gate on live orders.
+    enable_live_management: bool = False
 
     # ─── Section 4 — JSON log rotation (xtrade.engineering.log_rotation) ─────
     # The trade log + volume monitor log are append-only JSON arrays. Without

@@ -17,7 +17,8 @@ from xtrade.config import DEFAULTS
 
 
 def lot_size_calc(entry, sl, *, account_balance=None, risk_percent=None,
-                  contract_size=100.0, usd_factor=1.0, min_lot=0.01):
+                  contract_size=100.0, usd_factor=1.0, min_lot=0.01,
+                  risk_factor=1.0):
     """Fixed-fractional lot size from entry, stop-loss, account balance, and risk %.
 
     ``contract_size`` is units per 1.0 lot — 100 for gold (the default, which
@@ -29,11 +30,15 @@ def lot_size_calc(entry, sl, *, account_balance=None, risk_percent=None,
     ``usd_factor`` converts the per-unit P/L from the quote currency to USD —
     1.0 for USD-quoted instruments (default; backward-compatible), ``1/price``
     for JPY-quoted pairs. Without it a USDJPY position is mis-sized because its
-    quote-currency (JPY) risk isn't converted to the USD account."""
+    quote-currency (JPY) risk isn't converted to the USD account.
+
+    ``risk_factor`` scales the per-trade risk budget — 1.0 = full risk (default,
+    backward-compatible), 0.5 for a half-risk pyramiding add. Supplied by
+    ``risk.trade_manager.classify_entry`` so 2nd/3rd concurrent entries risk less."""
     account_balance = account_balance if account_balance is not None else DEFAULTS.account_balance
     risk_percent = risk_percent if risk_percent is not None else DEFAULTS.risk_percent
 
-    risk_usd = account_balance * risk_percent / 100
+    risk_usd = account_balance * risk_percent * float(risk_factor) / 100
     sl_dist = abs(entry - sl)
     if sl_dist == 0:
         return min_lot
@@ -81,12 +86,17 @@ def asymmetric_lot_size(
     contract_size: float = 100.0,
     usd_factor: float = 1.0,
     min_lot: float = 0.01,
+    risk_factor: float = 1.0,
 ):
     """Drawdown-adjusted lot size.
 
     Computes the standard fixed-fractional lot, then reduces it
     multiplicatively for each consecutive loss past the threshold,
     never below ``floor_fraction`` of the base lot.
+
+    ``risk_factor`` (forwarded to ``lot_size_calc``) scales the base risk before
+    the streak reduction — 0.5 for a half-risk pyramiding add. The two effects
+    compound: a half-risk add taken inside a losing streak is reduced on top.
 
     Effective scale =
         1.0                                  if streak <  threshold
@@ -105,7 +115,8 @@ def asymmetric_lot_size(
                           risk_percent=risk_percent,
                           contract_size=contract_size,
                           usd_factor=usd_factor,
-                          min_lot=min_lot)
+                          min_lot=min_lot,
+                          risk_factor=risk_factor)
     streak = count_consecutive_losses(closed_trades or [],
                                        strategy_filter=strategy_filter)
 

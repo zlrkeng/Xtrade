@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import pandas as pd
 
-from xtrade.engineering.mt5_client import TF_MAP, get_ohlcv
+try:
+    from xtrade.data import TF_MAP, get_ohlcv          # dashboard: data layer
+except ImportError:                                    # engine: no xtrade.data pkg
+    from xtrade.engineering.mt5_client import TF_MAP, get_ohlcv
 
 
 # Fibonacci constants
@@ -55,13 +58,35 @@ def find_structure_swings(df, lookback, fractal_n=5):
         d = "UP" if lo_idx < hi_idx else "DOWN"
         return f_highs, f_lows, d, sh, sl_v
 
+    # Body-close validation (guides 14/24): a higher high is a *genuine* structural
+    # break only if the candle BODY closed beyond the prior swing high. A wick that
+    # pokes above but whose body closes back inside is a liquidity sweep / fakeout,
+    # not a valid HH — flagged ``sweep`` and ``body_confirmed=False`` so the impulse
+    # layer can ignore it.
     for i in range(1, len(f_highs)):
-        f_highs[i]["label"] = "HH" if f_highs[i]["price"] > f_highs[i - 1]["price"] else "LH"
-    if f_highs: f_highs[0]["label"] = "H"
+        prev_high = f_highs[i - 1]["price"]
+        if f_highs[i]["price"] > prev_high:
+            f_highs[i]["label"] = "HH"
+            f_highs[i]["body_confirmed"] = bool(f_highs[i]["body_price"] > prev_high)
+        else:
+            f_highs[i]["label"] = "LH"
+            f_highs[i]["body_confirmed"] = True
+        f_highs[i]["sweep"] = (f_highs[i]["label"] == "HH" and not f_highs[i]["body_confirmed"])
+    if f_highs:
+        f_highs[0]["label"] = "H"; f_highs[0]["body_confirmed"] = True; f_highs[0]["sweep"] = False
 
+    # A lower low is a genuine break only if the body CLOSED below the prior low.
     for i in range(1, len(f_lows)):
-        f_lows[i]["label"] = "HL" if f_lows[i]["price"] > f_lows[i - 1]["price"] else "LL"
-    if f_lows: f_lows[0]["label"] = "L"
+        prev_low = f_lows[i - 1]["price"]
+        if f_lows[i]["price"] < prev_low:
+            f_lows[i]["label"] = "LL"
+            f_lows[i]["body_confirmed"] = bool(f_lows[i]["body_price"] < prev_low)
+        else:
+            f_lows[i]["label"] = "HL"
+            f_lows[i]["body_confirmed"] = True
+        f_lows[i]["sweep"] = (f_lows[i]["label"] == "LL" and not f_lows[i]["body_confirmed"])
+    if f_lows:
+        f_lows[0]["label"] = "L"; f_lows[0]["body_confirmed"] = True; f_lows[0]["sweep"] = False
 
     best_high = max(f_highs, key=lambda x: x["price"])
     best_low = min(f_lows, key=lambda x: x["price"])
@@ -77,7 +102,10 @@ def find_impulse_move(swings_h, swings_l, direction, min_swings=2):
         return None, None, False
 
     if direction == "UP":
-        hh_list = [s for s in swings_h if s.get("label") in ["HH", "H"]]
+        # Body-close validation: a wick-only "HH" (a sweep) is not a valid break,
+        # so it cannot define the impulse high. Legacy swings built without the
+        # flag default to confirmed → backward-compatible.
+        hh_list = [s for s in swings_h if s.get("label") in ["HH", "H"] and s.get("body_confirmed", True)]
         hl_list = [s for s in swings_l if s.get("label") in ["HL", "L"]]
         if hh_list and hl_list:
             impulse_high = hh_list[-1]["price"]
@@ -87,7 +115,8 @@ def find_impulse_move(swings_h, swings_l, direction, min_swings=2):
                 return impulse_high, impulse_low, True
         return max(s["price"] for s in swings_h), min(s["price"] for s in swings_l[-3:]), False
     else:
-        ll_list = [s for s in swings_l if s.get("label") in ["LL", "L"]]
+        # Body-close validation: a wick-only "LL" (a sweep) can't define the impulse low.
+        ll_list = [s for s in swings_l if s.get("label") in ["LL", "L"] and s.get("body_confirmed", True)]
         lh_list = [s for s in swings_h if s.get("label") in ["LH", "H"]]
         if ll_list and lh_list:
             impulse_low = ll_list[-1]["price"]
@@ -96,6 +125,245 @@ def find_impulse_move(swings_h, swings_l, direction, min_swings=2):
                 impulse_high = valid_highs[-1]["price"]
                 return impulse_high, impulse_low, True
         return max(s["price"] for s in swings_h[-3:]), min(s["price"] for s in swings_l), False
+
+
+def _to_epoch(t):
+    """Coerce a swing 'time' (unix-seconds int / pandas Timestamp / datetime /
+    None) to int unix-seconds for the chart overlay — or None if unavailable."""
+    if t is None:
+        return None
+    try:
+        if hasattr(t, "timestamp"):      # pandas Timestamp / datetime
+            return int(t.timestamp())
+        return int(t)                     # numpy / python int epoch seconds
+    except Exception:
+        return None
+
+
+def detect_double_top_bottom(df, lookback=120, fractal_n=5, adr=None, eq_tol=None):
+    """Detect the most recent double top (M) / double bottom (W) + neckline break.
+
+    A **double top** = the two most recent swing highs within ``eq_tol`` of each
+    other, separated by a swing low (the **neckline**); **confirmed** when the
+    latest close is *below* the neckline (a body close — the same rigour as
+    BOS/CHoCH). A **double bottom** is the mirror. ``eq_tol`` (the "equal"
+    tolerance) defaults to ~10% of ADR, else ~0.1% of price, so it scales per
+    instrument instead of a fixed pip count.
+
+    Returns ``{type, dir, p1, p2, neckline, confirmed, entry_618, p1_time,
+    p2_time, neck_time}`` or ``None``. ``entry_618`` is the 61.8% retrace of the
+    reversal leg (the second extreme → the neckline) — the limit entry the
+    Fibonacci / chart-pattern guides specify (see the Chart Patterns / Fibonacci
+    concept pages). The ``*_time`` fields are unix-seconds for the two extremes
+    and the neckline swing, so the chart can draw the M/W shape at the right
+    bars; they are ``None`` when the frame carries no ``time`` column.
+    """
+    highs, lows, _dir, _sh, _sl = find_structure_swings(df, lookback, fractal_n)
+    try:
+        close = float(df["close"].iloc[-1])
+    except Exception:
+        return None
+    if eq_tol is None:
+        eq_tol = (adr * 0.10) if (adr and adr > 0) else abs(close) * 0.001
+    eq_tol = max(eq_tol, 1e-9)
+
+    # Double TOP — two most recent swing highs ~equal; neckline = lowest swing low between.
+    if len(highs) >= 2:
+        t1, t2 = highs[-2], highs[-1]
+        if abs(t2["price"] - t1["price"]) <= eq_tol:
+            between = [l for l in lows if t1["idx"] < l["idx"] < t2["idx"]]
+            if between:
+                neck = min(between, key=lambda l: l["price"])
+                neckline = neck["price"]
+                top = max(t1["price"], t2["price"])
+                return {"type": "DOUBLE_TOP", "dir": "BEAR",
+                        "p1": round(t1["price"], 6), "p2": round(t2["price"], 6),
+                        "neckline": round(neckline, 6), "confirmed": bool(close < neckline),
+                        "entry_618": round(neckline + 0.618 * (top - neckline), 6),
+                        "p1_time": _to_epoch(t1.get("time")), "p2_time": _to_epoch(t2.get("time")),
+                        "neck_time": _to_epoch(neck.get("time"))}
+
+    # Double BOTTOM — mirror.
+    if len(lows) >= 2:
+        b1, b2 = lows[-2], lows[-1]
+        if abs(b2["price"] - b1["price"]) <= eq_tol:
+            between = [h for h in highs if b1["idx"] < h["idx"] < b2["idx"]]
+            if between:
+                neck = max(between, key=lambda h: h["price"])
+                neckline = neck["price"]
+                bot = min(b1["price"], b2["price"])
+                return {"type": "DOUBLE_BOTTOM", "dir": "BULL",
+                        "p1": round(b1["price"], 6), "p2": round(b2["price"], 6),
+                        "neckline": round(neckline, 6), "confirmed": bool(close > neckline),
+                        "entry_618": round(neckline - 0.618 * (neckline - bot), 6),
+                        "p1_time": _to_epoch(b1.get("time")), "p2_time": _to_epoch(b2.get("time")),
+                        "neck_time": _to_epoch(neck.get("time"))}
+    return None
+
+
+def _fit_line(points):
+    """Ordinary least-squares fit through (x, y) points → (slope, intercept, r2),
+    or None when undefined (n < 2 or zero x-variance). Pure Python — no numpy."""
+    n = len(points)
+    if n < 2:
+        return None
+    mx = sum(p[0] for p in points) / n
+    my = sum(p[1] for p in points) / n
+    sxx = sum((p[0] - mx) ** 2 for p in points)
+    if sxx <= 0:
+        return None
+    slope = sum((p[0] - mx) * (p[1] - my) for p in points) / sxx
+    intercept = my - slope * mx
+    ss_tot = sum((p[1] - my) ** 2 for p in points)
+    ss_res = sum((p[1] - (slope * p[0] + intercept)) ** 2 for p in points)
+    r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 1.0
+    return slope, intercept, r2
+
+
+# How many of the most recent swings define each trendline, the minimum quality
+# for a *named* pattern (a 2-point line fits perfectly, so the R² gate only bites
+# once a line has ≥ 3 touches), and the flat-band: a line whose total move across
+# the pattern span is < this fraction of an ADR reads as "flat".
+_TL_SWINGS = 5
+_TL_MIN_TOUCHES = 2
+_TL_MIN_R2 = 0.55
+_TL_FLAT_FRAC = 0.22
+_TL_MAX_APEX_SPAN = 3.0     # apex must be ≤ this × the pattern span ahead, else it's a channel
+
+
+def detect_wedge_triangle(df, lookback=120, fractal_n=5, adr=None):
+    """Detect a converging wedge / triangle from the recent swing structure.
+
+    Fits an OLS trendline to the last few swing highs (upper boundary) and lows
+    (lower boundary), classifies the geometry into one of five converging
+    patterns, locates the apex, and confirms a body-close breakout (the same
+    rigour as :func:`detect_double_top_bottom`). Slopes are read as a fraction of
+    ADR across the pattern span, so "flat / rising / falling" scales per
+    instrument. Returns ``None`` when no clean converging structure fits.
+
+    Shape::
+
+        {type, dir, confirmed, breakout, entry,
+         upper:{slope,r2,touches,t1,y1,t2,y2}, lower:{…},
+         apex_t, apex_y, apex_bars,
+         trendline:{upper_adr, lower_adr, state, apex_bars}}
+
+    ``upper``/``lower`` each give two ``(time, price)`` endpoints (a chart
+    segment) on the fitted line; ``apex_t``/``apex_y`` are the projected
+    convergence point (only when within a near horizon). ``trendline`` is the
+    always-returned price-action read — the broader convergence story even when
+    no named pattern qualifies (broadening/channels stay unclassified here)."""
+    try:
+        recent = df.tail(lookback).reset_index(drop=True)
+        n = len(recent)
+        if n < fractal_n * 3 + 2:
+            return None
+        close = float(recent["close"].iloc[-1])
+        last_idx = n - 1
+        has_t = "time" in recent.columns
+        last_epoch = _to_epoch(recent["time"].iloc[-1]) if has_t else None
+        dt = None
+        if has_t:
+            ts = [t for t in (_to_epoch(recent["time"].iloc[i]) for i in range(n)) if t is not None]
+            diffs = sorted(ts[i + 1] - ts[i] for i in range(len(ts) - 1) if ts[i + 1] > ts[i])
+            dt = diffs[len(diffs) // 2] if diffs else None
+    except Exception:
+        return None
+
+    highs, lows, _d, _sh, _sl = find_structure_swings(df, lookback, fractal_n)
+    hi = highs[-_TL_SWINGS:] if highs else []
+    lo = lows[-_TL_SWINGS:] if lows else []
+    if len(hi) < _TL_MIN_TOUCHES or len(lo) < _TL_MIN_TOUCHES:
+        return None
+
+    up = _fit_line([(h["idx"], h["price"]) for h in hi])
+    dn = _fit_line([(l["idx"], l["price"]) for l in lo])
+    if up is None or dn is None:
+        return None
+    su, iu, r2u = up
+    sl, il, r2l = dn
+    # Reject a noisy multi-touch line (a 2-point line is exact → skip the gate).
+    if (len(hi) >= 3 and r2u < _TL_MIN_R2) or (len(lo) >= 3 and r2l < _TL_MIN_R2):
+        return None
+
+    x0 = min(hi[0]["idx"], lo[0]["idx"])
+    span = max(last_idx - x0, 1)
+    adr_v = adr if adr and adr > 0 else max(1e-9, 0.01 * close)
+    up_adr = su * span / adr_v          # line move across the pattern, in ADRs
+    dn_adr = sl * span / adr_v
+
+    def _dir3(v):                       # -1 falling / 0 flat / +1 rising
+        return 0 if abs(v) < _TL_FLAT_FRAC else (1 if v > 0 else -1)
+    du, dd = _dir3(up_adr), _dir3(dn_adr)
+
+    gap_now = (iu + su * last_idx) - (il + sl * last_idx)
+    denom = sl - su                     # gap closes when the lower line rises faster
+    apex_idx = (il - iu) / (su - sl) if (su - sl) != 0 else None
+    apex_bars = int(round(apex_idx - last_idx)) if apex_idx is not None else None
+    # A *meaningful* convergence: lines approaching, gap still open, and the apex
+    # within a near horizon. A far apex (near-parallel lines) is a channel, not a
+    # wedge/triangle — let it fall through to the trendline read.
+    converging = bool(denom > 0 and gap_now > 0 and apex_idx is not None
+                      and last_idx < apex_idx <= last_idx + _TL_MAX_APEX_SPAN * span)
+
+    if denom > 0 and gap_now > 0:       # geometry only (may be a far/slow apex)
+        state = "CONVERGING"
+    elif abs(su - sl) * span < _TL_FLAT_FRAC * adr_v:
+        state = "CHANNEL"
+    else:
+        state = "DIVERGING"
+    trendline = {"upper_adr": round(up_adr, 3), "lower_adr": round(dn_adr, 3),
+                 "state": state, "apex_bars": apex_bars}
+
+    ptype, pdir = None, "NEUTRAL"
+    if converging:
+        if du > 0 and dd > 0:
+            ptype, pdir = "RISING_WEDGE", "BEAR"
+        elif du < 0 and dd < 0:
+            ptype, pdir = "FALLING_WEDGE", "BULL"
+        elif du == 0 and dd > 0:
+            ptype, pdir = "ASC_TRIANGLE", "BULL"
+        elif du < 0 and dd == 0:
+            ptype, pdir = "DESC_TRIANGLE", "BEAR"
+        elif du < 0 and dd > 0:
+            ptype, pdir = "SYM_TRIANGLE", "NEUTRAL"
+
+    if ptype is None:                   # no named converging pattern → read only
+        return {"type": None, "dir": "NEUTRAL", "confirmed": False, "breakout": None,
+                "entry": None, "upper": None, "lower": None,
+                "apex_t": None, "apex_y": None, "apex_bars": apex_bars,
+                "trendline": trendline}
+
+    upper_last = iu + su * last_idx
+    lower_last = il + sl * last_idx
+    breakout = "UP" if close > upper_last else "DOWN" if close < lower_last else None
+    if ptype == "SYM_TRIANGLE" and breakout:
+        pdir = "BULL" if breakout == "UP" else "BEAR"
+    confirmed = bool((pdir == "BULL" and breakout == "UP")
+                     or (pdir == "BEAR" and breakout == "DOWN"))
+    entry = round(upper_last if pdir == "BULL" else lower_last, 6)
+
+    # Projected apex epoch (only when within a near horizon, so the chart's time
+    # axis isn't stretched by a far convergence).
+    apex_t = apex_y = None
+    if (apex_idx is not None and last_epoch is not None and dt
+            and apex_bars is not None and 0 < apex_bars <= 14):
+        apex_y = round(iu + su * apex_idx, 6)        # true apex (both lines meet)
+        apex_t = last_epoch + int(round(apex_idx - last_idx)) * int(dt)
+
+    def _line(s, b, r2, swings):
+        return {"slope": round(s, 8), "r2": round(r2, 3), "touches": len(swings),
+                "t1": _to_epoch(swings[0].get("time")), "y1": round(b + s * swings[0]["idx"], 6),
+                "t2": last_epoch, "y2": round(b + s * last_idx, 6)}
+
+    return {
+        "type": ptype, "dir": pdir, "confirmed": confirmed, "breakout": breakout,
+        "entry": entry,
+        "upper": _line(su, iu, r2u, hi),
+        "lower": _line(sl, il, r2l, lo),
+        "apex_t": apex_t, "apex_y": apex_y, "apex_bars": apex_bars,
+        "trendline": trendline,
+    }
 
 
 def calc_fib_zones(swing_high, swing_low, direction):
@@ -293,17 +561,19 @@ def detect_market_structure(df, n=20):
         wh = recent["high"].iloc[i - n:i + n + 1].values
         if recent["high"].iloc[i] == max(wh):
             highs.append({"idx": i, "price": recent["high"].iloc[i],
+                          "body_price": max(recent["open"].iloc[i], recent["close"].iloc[i]),
                           "time": recent["time"].iloc[i] if "time" in recent.columns else None})
         wl = recent["low"].iloc[i - n:i + n + 1].values
         if recent["low"].iloc[i] == min(wl):
             lows.append({"idx": i, "price": recent["low"].iloc[i],
-                          "time": recent["time"].iloc[i] if "time" in recent.columns else None})
+                         "body_price": min(recent["open"].iloc[i], recent["close"].iloc[i]),
+                         "time": recent["time"].iloc[i] if "time" in recent.columns else None})
 
     result = {
         "trend": "NEUTRAL", "pattern": "N/A",
         "swing_highs": highs, "swing_lows": lows,
         "swing_map": [], "bos_count": 0, "bos_dir": "NONE",
-        "choch": False, "choch_price": 0,
+        "choch": False, "choch_price": 0, "choch_dir": "NONE", "choch_vetoed": False,
         "phase": "RANGING", "strength": 0,
         "structure_text": "Insufficient data",
     }
@@ -311,29 +581,44 @@ def detect_market_structure(df, n=20):
     if len(highs) < 2 or len(lows) < 2:
         return result
 
+    # Body-close validation (guides 14/24): a higher-high / lower-low is a genuine
+    # break only if the candle BODY closed beyond the prior swing; a wick-only
+    # poke is a sweep (body_confirmed=False) and is ignored by the break/CHoCH logic.
     h_labels = []
     for i in range(len(highs)):
         if i == 0:
-            h_labels.append({"type": "H", "label": "H", "price": highs[i]["price"], "idx": highs[i]["idx"]})
+            h_labels.append({"type": "H", "label": "H", "price": highs[i]["price"], "idx": highs[i]["idx"],
+                             "body_confirmed": True, "sweep": False})
         else:
-            if highs[i]["price"] > highs[i - 1]["price"]:
-                h_labels.append({"type": "H", "label": "HH", "price": highs[i]["price"], "idx": highs[i]["idx"]})
-            elif highs[i]["price"] < highs[i - 1]["price"]:
-                h_labels.append({"type": "H", "label": "LH", "price": highs[i]["price"], "idx": highs[i]["idx"]})
+            prev = highs[i - 1]["price"]
+            if highs[i]["price"] > prev:
+                conf = bool(highs[i].get("body_price", highs[i]["price"]) > prev)
+                h_labels.append({"type": "H", "label": "HH", "price": highs[i]["price"], "idx": highs[i]["idx"],
+                                 "body_confirmed": conf, "sweep": not conf})
+            elif highs[i]["price"] < prev:
+                h_labels.append({"type": "H", "label": "LH", "price": highs[i]["price"], "idx": highs[i]["idx"],
+                                 "body_confirmed": True, "sweep": False})
             else:
-                h_labels.append({"type": "H", "label": "EH", "price": highs[i]["price"], "idx": highs[i]["idx"]})
+                h_labels.append({"type": "H", "label": "EH", "price": highs[i]["price"], "idx": highs[i]["idx"],
+                                 "body_confirmed": True, "sweep": False})
 
     l_labels = []
     for i in range(len(lows)):
         if i == 0:
-            l_labels.append({"type": "L", "label": "L", "price": lows[i]["price"], "idx": lows[i]["idx"]})
+            l_labels.append({"type": "L", "label": "L", "price": lows[i]["price"], "idx": lows[i]["idx"],
+                             "body_confirmed": True, "sweep": False})
         else:
-            if lows[i]["price"] > lows[i - 1]["price"]:
-                l_labels.append({"type": "L", "label": "HL", "price": lows[i]["price"], "idx": lows[i]["idx"]})
-            elif lows[i]["price"] < lows[i - 1]["price"]:
-                l_labels.append({"type": "L", "label": "LL", "price": lows[i]["price"], "idx": lows[i]["idx"]})
+            prev = lows[i - 1]["price"]
+            if lows[i]["price"] > prev:
+                l_labels.append({"type": "L", "label": "HL", "price": lows[i]["price"], "idx": lows[i]["idx"],
+                                 "body_confirmed": True, "sweep": False})
+            elif lows[i]["price"] < prev:
+                conf = bool(lows[i].get("body_price", lows[i]["price"]) < prev)
+                l_labels.append({"type": "L", "label": "LL", "price": lows[i]["price"], "idx": lows[i]["idx"],
+                                 "body_confirmed": conf, "sweep": not conf})
             else:
-                l_labels.append({"type": "L", "label": "EL", "price": lows[i]["price"], "idx": lows[i]["idx"]})
+                l_labels.append({"type": "L", "label": "EL", "price": lows[i]["price"], "idx": lows[i]["idx"],
+                                 "body_confirmed": True, "sweep": False})
 
     swing_map = sorted(h_labels + l_labels, key=lambda x: x["idx"])
     result["swing_map"] = swing_map[-8:]
@@ -359,21 +644,28 @@ def detect_market_structure(df, n=20):
     else:
         result["trend"] = "NEUTRAL"; result["pattern"] = "N/A"
 
-    bull_bos = sum(1 for h in h_labels[-6:] if h["label"] == "HH")
-    bear_bos = sum(1 for l in l_labels[-6:] if l["label"] == "LL")
+    # Only body-confirmed breaks count as a BOS — wick-only HH/LL are sweeps.
+    bull_bos = sum(1 for h in h_labels[-6:] if h["label"] == "HH" and h.get("body_confirmed", True))
+    bear_bos = sum(1 for l in l_labels[-6:] if l["label"] == "LL" and l.get("body_confirmed", True))
     if bull_bos >= bear_bos:
         result["bos_count"] = bull_bos; result["bos_dir"] = "BULL"
     else:
         result["bos_count"] = bear_bos; result["bos_dir"] = "BEAR"
 
+    # A CHoCH is only real off a genuine (body-confirmed) prior break: a wick-only
+    # HH/LL was a sweep, so its "reversal" is not a true change of character.
     if len(h_labels) >= 3:
-        if h_labels[-1]["label"] == "LH" and h_labels[-2]["label"] == "HH":
+        if (h_labels[-1]["label"] == "LH" and h_labels[-2]["label"] == "HH"
+                and h_labels[-2].get("body_confirmed", True)):
             result["choch"] = True
             result["choch_price"] = h_labels[-1]["price"]
+            result["choch_dir"] = "BEARISH"
     if len(l_labels) >= 3 and not result["choch"]:
-        if l_labels[-1]["label"] == "HL" and l_labels[-2]["label"] == "LL":
+        if (l_labels[-1]["label"] == "HL" and l_labels[-2]["label"] == "LL"
+                and l_labels[-2].get("body_confirmed", True)):
             result["choch"] = True
             result["choch_price"] = l_labels[-1]["price"]
+            result["choch_dir"] = "BULLISH"
 
     curr_price = recent["close"].iloc[-1]
     if result["bos_count"] >= 2:

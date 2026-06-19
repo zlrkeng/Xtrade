@@ -163,6 +163,12 @@ class Settings:
     # False the daemon NEVER modifies a live stop or scales out a live
     # position; paper management always runs. A hard safety gate on live orders.
     enable_live_management: bool = False
+    # P2.2 — opt-in SMC confluence de-rate overlay (smc_live_derate). When True,
+    # phase3 runs the 5-rule SMC confluence + cascade on an already-allowed,
+    # already-sized trade and may only LOWER the lot (never raise it above the
+    # news/session caps). Default False; flip on only after the walk-forward OOS
+    # + Monte-Carlo gate confirms it does not degrade KPIs.
+    enable_smc_confluence: bool = False
 
     # ─── Section 4 — JSON log rotation (xtrade.engineering.log_rotation) ─────
     # The trade log + volume monitor log are append-only JSON arrays. Without

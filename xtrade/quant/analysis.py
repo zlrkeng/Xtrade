@@ -212,6 +212,9 @@ class Analysis:
     tp3_p: float = 0.0
     lot: float = 0.0
 
+    # ── SMC confluence overlay (P2.2; populated only when the flag is on) ─────
+    smc: Any = None
+
 
 def analyze(
     *,
@@ -314,6 +317,23 @@ def analyze(
                              curr_price, adr, vol_scale)
     vrvp = calc_vrvp(df_h4, bins=vrvp_bins)
 
+    # ── SMC confluence overlay (P2.2) — informational on the Analysis; the LIVE
+    # lower-only de-rate is applied in pipeline.phase3 behind the flag. Computed
+    # only when enabled so the default path stays byte-for-byte unchanged. ──
+    smc = None
+    if getattr(s, "enable_smc_confluence", False):
+        try:
+            from xtrade.quant.signal_engine import (
+                _cascade_state, _choch_liquidity_veto, _smc_confluence,
+            )
+            ms_d_smc = detect_market_structure(df_d, n=5)
+            ms_h4_smc = detect_market_structure(df_h4, n=5)
+            _choch_liquidity_veto(ms_d_smc, ict_zones, adr)
+            _conf = _smc_confluence(curr_price, adr, ms_d_smc, ms_h4_smc, ict_zones)
+            smc = {"confluence": _conf, "cascade": _cascade_state(_conf, ms_h4_smc)}
+        except Exception:
+            smc = None
+
     # ── Market mode + sniper/flow scans (intraday) ───────────────────────────
     market_mode = detect_market_mode(ms, vol_regime, sess_name, sess_active,
                                      adr_pctile, trend_dir, trend_pat,
@@ -382,6 +402,7 @@ def analyze(
         market_mode=market_mode, sniper_setup=sniper_setup, flow_setup=flow_setup,
         stop_hunt=stop_hunt, rr_guide=rr_guide, scenario=scenario,
         entry_p=entry_p, sl_p=sl_p, tp1_p=tp1_p, tp2_p=tp2_p, tp3_p=tp3_p, lot=lot,
+        smc=smc,
     )
 
 

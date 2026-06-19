@@ -80,6 +80,7 @@ class Signals:
     sl: float = 0.0
     tp: float = 0.0
     atr_floor: float = 0.0
+    smc: Optional[dict] = None    # P2.2 SMC confluence+cascade (None unless flag on)
 
 
 @dataclass
@@ -200,7 +201,7 @@ def phase2_alpha_research(data: MarketData, settings: Settings) -> Signals:
         rsi=a.rsi_v, trend=trend, pivot=a.d_piv, mr_ms=a.mr_ms,
         market_structure=a.ms, rationale=a.reasons,
         entry=round(a.entry_p, 2), sl=round(a.sl_p, 2), tp=round(a.tp1_p, 2),
-        atr_floor=a.atr_floor,
+        atr_floor=a.atr_floor, smc=a.smc,
     )
 
 
@@ -313,6 +314,24 @@ def phase3_risk_assessment(signals: Signals, data: MarketData,
                         else:
                             allow = True
                             reason = "OK"
+                            # P2.2 — lower-only SMC de-rate. Runs ONLY here, after
+                            # every hard gate (news / kill-zone / regime / volume /
+                            # HTF) has already passed, so it can only shrink the lot
+                            # (or push it below min → SKIP) — never override a cap.
+                            if settings.enable_smc_confluence and signals.smc:
+                                from xtrade.quant.signal_engine import smc_live_derate
+                                sized_lot, _smc_conf, _smc_note = smc_live_derate(
+                                    sized_lot=sized_lot,
+                                    confidence=signals.confidence,
+                                    direction=signals.direction,
+                                    smc=signals.smc.get("confluence"),
+                                    cascade=signals.smc.get("cascade"))
+                                if _smc_note:
+                                    sizing_note = ((sizing_note + " | " if sizing_note else "")
+                                                   + _smc_note)
+                                if sized_lot < settings.broker_min_lot:
+                                    allow = False
+                                    reason = "LOT_BELOW_MIN_SMC"
 
     return RiskVerdict(
         allow=allow, reason=reason, sized_lot=sized_lot,

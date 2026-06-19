@@ -86,20 +86,14 @@
     "78.6%": 11
   },
   "build_stable_fib_table": {
-    "n_merged": 29,
+    "n_merged": 32,
     "trend_align": false,
     "d1_dir": "UP",
     "w1_dir": "DOWN",
     "top_3": [
       {
         "label": "50.0%",
-        "price": 4606.02,
-        "stars": 5,
-        "type": "Retrace"
-      },
-      {
-        "label": "50.0%",
-        "price": 4912.97,
+        "price": 4608.9,
         "stars": 4,
         "type": "Retrace"
       },
@@ -107,6 +101,12 @@
         "label": "70.5%",
         "price": 4702.87,
         "stars": 4,
+        "type": "Retrace"
+      },
+      {
+        "label": "50.0%",
+        "price": 4911.16,
+        "stars": 3,
         "type": "Retrace"
       }
     ]

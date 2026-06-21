@@ -39,7 +39,8 @@ def check_exposure(intended_lot: float,
     pass the entry from the signal (close enough for a precondition check).
 
     `contract_size` defaults to 1.0 (GOLDm#: 1 oz per lot, broker-verified).
-    Forex would be 100_000 — pass explicitly.
+    Forex would be 100_000 — pass explicitly. Per-symbol values live in
+    xtrade.symbols.contract_size.
     """
     symbol = symbol or DEFAULTS.symbol
     max_concurrent_positions = (max_concurrent_positions

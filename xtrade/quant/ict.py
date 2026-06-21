@@ -318,11 +318,17 @@ def ict_detect_liquidity_runs(df, scan_bars=120, fractal_n=5):
     has_time = "time" in recent.columns
 
     def _ts(i):
+        # "time" may be epoch-int OR a pandas Timestamp / datetime. int() on a
+        # Timestamp raises on modern pandas, so coerce via .timestamp() when the
+        # direct int() fails. Falls back to positional index as a last resort.
         if not has_time:
             return int(i)
-        t = recent["time"].iloc[i]
-        # Accept both epoch-int feeds (MultiScreen) and pandas Timestamps (xtrade).
-        return int(t.timestamp()) if hasattr(t, "timestamp") else int(t)
+        v = recent["time"].iloc[i]
+        try:
+            return int(v)                                  # already epoch-numeric
+        except (TypeError, ValueError):
+            to_epoch = getattr(v, "timestamp", None)       # Timestamp / datetime
+            return int(to_epoch()) if callable(to_epoch) else int(i)
 
     sweeps = []
     # Buy-side sweeps: a swing high later pierced, price now back below it.

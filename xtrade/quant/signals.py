@@ -4,7 +4,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from xtrade.engineering.mt5_client import TF_MAP, get_ohlcv
+try:
+    from xtrade.data import TF_MAP, get_ohlcv          # dashboard: data layer
+except ImportError:                                    # engine: no xtrade.data pkg
+    from xtrade.engineering.mt5_client import TF_MAP, get_ohlcv
 
 
 def gen_quick_edge(curr_price, d_piv, mr_ms, m_probs, m_steps):

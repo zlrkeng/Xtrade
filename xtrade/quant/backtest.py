@@ -37,10 +37,16 @@ import pandas as pd
 from xtrade.config import DEFAULTS, Settings
 from datetime import timedelta
 
-from xtrade.engineering.mt5_client import (
-    get_daily_ohlcv, get_daily_ohlcv_range,
-    get_ohlcv, get_ohlcv_range, TF_MAP,
-)
+try:
+    from xtrade.data import (                              # dashboard: data layer
+        get_daily_ohlcv, get_daily_ohlcv_range,
+        get_ohlcv, get_ohlcv_range, TF_MAP,
+    )
+except ImportError:                                        # engine: no xtrade.data pkg
+    from xtrade.engineering.mt5_client import (
+        get_daily_ohlcv, get_daily_ohlcv_range,
+        get_ohlcv, get_ohlcv_range, TF_MAP,
+    )
 from xtrade.engineering.persistence import load_log
 from xtrade.portfolio.compliance import in_kill_zone
 from xtrade.quant.indicators import calc_adr, calc_atr_wilder, calc_mr_ms, calc_pivot

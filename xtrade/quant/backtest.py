@@ -101,6 +101,7 @@ def backtest(symbol: Optional[str] = None,
               use_htf_filter: bool = False,
               use_asym_sizing: bool = False,
               use_partial_tp: bool = False,
+              use_smc_derate: bool = False,
               use_kill_zone: bool = False,
               kill_zone_start_utc: int = 12,
               kill_zone_end_utc: int = 16,
@@ -229,6 +230,8 @@ def backtest(symbol: Optional[str] = None,
     n_dd_halt_blocks = 0
     n_dd_flatten_events = 0
     n_subfloor_skips = 0
+    n_smc_derates = 0
+    n_smc_skips = 0
     equity_curve: list[float] = []
     cumulative_pnl = 0.0
 
@@ -524,6 +527,37 @@ def backtest(symbol: Optional[str] = None,
             else:
                 trade_lot = lot_size
 
+            # ── SMC lower-only de-rate — models the live phase3 overlay inside
+            # the walk-forward so the OOS gate can measure flag-off vs flag-on.
+            # Mirrors pipeline.phase3: computed AFTER sizing; can only shrink the
+            # lot (or push below min -> skip). Fails toward NO de-rate. ──
+            if use_smc_derate:
+                try:
+                    from xtrade.quant.ict import ict_scan_all
+                    from xtrade.quant.signal_engine import (
+                        _cascade_state, _choch_liquidity_veto, _smc_confluence,
+                        smc_live_derate,
+                    )
+                    ms_d_smc = detect_market_structure(df_d_so_far, n=5)
+                    ms_h4_smc = detect_market_structure(h4_slice, n=5)
+                    _vr, vol_scale_smc = detect_volatility_regime(0, adr_pctile_cached)
+                    ict_smc = ict_scan_all(h4_slice, df_d_so_far, ms_h4_smc,
+                                           d_piv, mr_ms, [], entry, adr_val, vol_scale_smc)
+                    _choch_liquidity_veto(ms_d_smc, ict_smc, adr_val)
+                    _conf = _smc_confluence(entry, adr_val, ms_d_smc, ms_h4_smc, ict_smc)
+                    _casc = _cascade_state(_conf, ms_h4_smc)
+                    new_lot, _, _ = smc_live_derate(
+                        sized_lot=trade_lot, confidence=conf,
+                        direction=hint_action, smc=_conf, cascade=_casc)
+                    if new_lot < trade_lot:
+                        n_smc_derates += 1
+                    trade_lot = new_lot
+                    if trade_lot < broker_min_lot:
+                        n_smc_skips += 1
+                        continue
+                except Exception:
+                    pass
+
             res, _msg = broker(hint_action, entry, sl, tp, trade_lot,
                                 symbol=symbol, skip_risk_checks=True,
                                 strategy="backtest")
@@ -580,6 +614,8 @@ def backtest(symbol: Optional[str] = None,
                 "dd_halt_blocks": n_dd_halt_blocks,
                 "dd_flatten_events": n_dd_flatten_events,
                 "subfloor_skips": n_subfloor_skips,
+                "smc_derates": n_smc_derates,
+                "smc_skips": n_smc_skips,
                 "use_dd_circuit": use_dd_circuit,
                 "skip_below_min_lot": skip_below_min_lot,
                 "use_regime_filter": use_regime_filter,
@@ -589,6 +625,7 @@ def backtest(symbol: Optional[str] = None,
                 "use_asym_sizing": use_asym_sizing,
                 "use_partial_tp": use_partial_tp,
                 "use_kill_zone": use_kill_zone,
+                "use_smc_derate": use_smc_derate,
             },
         )
     finally:

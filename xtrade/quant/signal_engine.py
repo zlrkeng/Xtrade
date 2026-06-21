@@ -831,7 +831,7 @@ def _apply_smc_to_verdict(verdict, smc):
 
 _SMC_CONTRADICT_MULT = 0.55   # SMC bias opposes the trade direction
 _SMC_NO_SUPPORT_MULT = 0.85   # directional trade with a 0–1 / 5 SMC read
-_SMC_DISARMED_MULT = 0.50     # cascade DISARMED — setup invalid / market trapping
+_SMC_DISARMED_MULT = 0.75     # DISARMED *with a directional bias* — trap-prone (P2.4)
 
 
 def smc_live_derate(*, sized_lot, confidence, direction, smc, cascade=None):
@@ -846,7 +846,9 @@ def smc_live_derate(*, sized_lot, confidence, direction, smc, cascade=None):
     Penalties (compounding):
       * SMC bias contradicts the trade direction       → ×0.55
       * directional trade with no SMC support (<= 1/5) → ×0.85
-      * cascade state DISARMED (trap / invalid setup)  → ×0.50
+      * DISARMED *with a directional bias* (trap)       → ×0.75 (P2.4: a
+        NEUTRAL-bias DISARMED is mere "no read", not a trap, so it is NOT
+        penalized — penalizing it blanket-halved every trade)
 
     ``smc`` is the :func:`_smc_confluence` result; ``cascade`` the optional
     :func:`_cascade_state` result. Both empty → an identity no-op.
@@ -867,9 +869,14 @@ def smc_live_derate(*, sized_lot, confidence, direction, smc, cascade=None):
             mult *= _SMC_NO_SUPPORT_MULT
             notes.append(f"⚠️ no SMC support ({sc}/5) → ×{_SMC_NO_SUPPORT_MULT}")
 
-    if (cascade or {}).get("state") == "DISARMED":
+    # DISARMED conditioning (P2.4): penalize ONLY a *directional* DISARMED — the
+    # SMC has a structural view but the setup to act on it is invalid (a trap:
+    # right idea, no valid confirmation). A NEUTRAL-bias DISARMED is mere absence
+    # of a read, not a trap, so it is left alone — penalizing it blanket-halved
+    # every trade (cutting DD and return alike) instead of vetoing actual traps.
+    if (cascade or {}).get("state") == "DISARMED" and s_dir != "NEUTRAL":
         mult *= _SMC_DISARMED_MULT
-        notes.append(f"🛑 cascade DISARMED → ×{_SMC_DISARMED_MULT}")
+        notes.append(f"🛑 directional trap (DISARMED, {bias}) → ×{_SMC_DISARMED_MULT}")
 
     mult = min(mult, 1.0)   # invariant: lower-only, never a boost
     new_lot = round(sized_lot * mult, 2)

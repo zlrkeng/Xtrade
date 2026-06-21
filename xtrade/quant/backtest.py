@@ -108,6 +108,8 @@ def backtest(symbol: Optional[str] = None,
               use_asym_sizing: bool = False,
               use_partial_tp: bool = False,
               use_smc_derate: bool = False,
+              use_structural_sl: bool = False,
+              use_structural_tp: bool = False,
               use_kill_zone: bool = False,
               kill_zone_start_utc: int = 12,
               kill_zone_end_utc: int = 16,
@@ -238,6 +240,8 @@ def backtest(symbol: Optional[str] = None,
     n_subfloor_skips = 0
     n_smc_derates = 0
     n_smc_skips = 0
+    n_struct_sl = 0
+    n_struct_tp = 0
     equity_curve: list[float] = []
     cumulative_pnl = 0.0
 
@@ -492,6 +496,27 @@ def backtest(symbol: Optional[str] = None,
                 sl = round(entry + sl_atr_mult * atr_val, 2)
                 tp = round(entry - tp_atr_mult * atr_val, 2)
 
+            # ── Structural SL/TP (P3.6 experiment) — replace the ATR sl/tp with
+            # SMC structure (SL behind the protective OB/FVG, TP at the next
+            # opposing liquidity pool), gated per leg. Computed BEFORE sizing so a
+            # tighter SL feeds risk-based sizing; falls back to ATR when not valid.
+            if use_structural_sl or use_structural_tp:
+                try:
+                    from xtrade.quant.ict import ict_scan_all
+                    from xtrade.risk.stops import calc_structural_stop
+                    ms_ss = detect_market_structure(h4_slice, n=5)
+                    _vr, _vsc = detect_volatility_regime(0, adr_pctile_cached)
+                    ict_ss = ict_scan_all(h4_slice, df_d_so_far, ms_ss,
+                                          d_piv, mr_ms, [], entry, adr_val, _vsc)
+                    ss = calc_structural_stop(entry, hint_action, ict_ss, ms_ss, atr_val)
+                    if ss["valid"]:
+                        if use_structural_sl:
+                            sl = ss["sl"]; n_struct_sl += 1
+                        if use_structural_tp:
+                            tp = ss["tp"]; n_struct_tp += 1
+                except Exception:
+                    pass
+
             # ── Sub-floor lot guard: skip trades the account can't size ─────
             # If the risk-based lot the account *wants* is below the broker
             # minimum, the engine would clamp it UP to min_lot and take oversized
@@ -622,6 +647,8 @@ def backtest(symbol: Optional[str] = None,
                 "subfloor_skips": n_subfloor_skips,
                 "smc_derates": n_smc_derates,
                 "smc_skips": n_smc_skips,
+                "struct_sl": n_struct_sl,
+                "struct_tp": n_struct_tp,
                 "use_dd_circuit": use_dd_circuit,
                 "skip_below_min_lot": skip_below_min_lot,
                 "use_regime_filter": use_regime_filter,
@@ -632,6 +659,8 @@ def backtest(symbol: Optional[str] = None,
                 "use_partial_tp": use_partial_tp,
                 "use_kill_zone": use_kill_zone,
                 "use_smc_derate": use_smc_derate,
+                "use_structural_sl": use_structural_sl,
+                "use_structural_tp": use_structural_tp,
             },
         )
     finally:

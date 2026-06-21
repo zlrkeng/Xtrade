@@ -11,6 +11,77 @@ def calc_atr_stop(last_price, atr_d1, k=1.0):
     return round(last_price - af, 2), round(last_price + af, 2), af
 
 
+def calc_structural_stop(entry, direction, ict_result, ms, atr_floor, *,
+                         buffer_frac=0.10, min_sl_frac=0.5, min_rr=1.5):
+    """Structural SL/TP from SMC zones — High R:R asymmetry (P3.6). Pure.
+
+    SL = just beyond the *protective* level whose break invalidates the setup:
+    the nearest demand-zone low (BUY) / supply-zone high (SELL) below/above entry,
+    else the nearest directional FVG edge, else the nearest invalidating swing,
+    else the ATR floor. Offset outward by ``buffer_frac × atr_floor`` so a one-pip
+    sweep doesn't take it out.
+
+    TP = the next *opposing* liquidity pool — nearest BSL above (BUY) / SSL below
+    (SELL) from ``ict_result['liquidity']`` — else an ATR-multiple target.
+
+    Guards (critical for risk-based sizing): the SL is always on the correct side
+    and **never tighter than ``min_sl_frac × atr_floor``** — the noise floor. An
+    over-tight structural SL would otherwise drive a dangerously oversized
+    risk-based lot that a minor spread widening could blow out, so it is clamped to
+    exactly ``min_sl_frac × atr_floor`` (default 0.5 ATR). ``valid`` is False when
+    no usable structure is found or the resulting R:R < ``min_rr`` (default 1.5), so
+    the caller falls back to the ATR stop.
+
+    Returns ``{sl, tp, sl_basis, tp_basis, risk, reward, rr, floored, valid}``.
+    """
+    atr_floor = atr_floor if atr_floor and atr_floor > 0 else max(abs(entry) * 0.003, 1e-9)
+    buf = buffer_frac * atr_floor
+    floor = max(min_sl_frac * atr_floor, 1e-9)
+    demand = ict_result.get("demand", []) or []
+    supply = ict_result.get("supply", []) or []
+    fvg = ict_result.get("fvg", []) or []
+    liq = ict_result.get("liquidity", {}) or {}
+    floored = False
+
+    if direction == "BUY":
+        cands = [(z["low"], "demand") for z in demand
+                 if z.get("low") is not None and z["low"] < entry]
+        cands += [(z["bot"], "fvg") for z in fvg
+                  if z.get("dir") == "BULL" and z.get("bot") is not None and z["bot"] < entry]
+        cands += [(s["price"], "swing") for s in (ms.get("swing_lows") or [])
+                  if s.get("price") is not None and s["price"] < entry]
+        lvl, sl_basis = (max(cands, key=lambda c: c[0]) if cands else (None, "atr_floor"))
+        sl = (lvl - buf) if lvl is not None else (entry - atr_floor)
+        if entry - sl < floor:                       # noise-floor guard (>= 0.5 ATR)
+            sl, floored = entry - floor, True
+        pools = [p["price"] for p in (liq.get("bsl") or []) if p.get("price", 0) > entry]
+        tp, tp_basis = (min(pools) - buf, "bsl") if pools else (entry + 3.0 * atr_floor, "atr")
+    elif direction == "SELL":
+        cands = [(z["high"], "supply") for z in supply
+                 if z.get("high") is not None and z["high"] > entry]
+        cands += [(z["top"], "fvg") for z in fvg
+                  if z.get("dir") == "BEAR" and z.get("top") is not None and z["top"] > entry]
+        cands += [(s["price"], "swing") for s in (ms.get("swing_highs") or [])
+                  if s.get("price") is not None and s["price"] > entry]
+        lvl, sl_basis = (min(cands, key=lambda c: c[0]) if cands else (None, "atr_floor"))
+        sl = (lvl + buf) if lvl is not None else (entry + atr_floor)
+        if sl - entry < floor:
+            sl, floored = entry + floor, True
+        pools = [p["price"] for p in (liq.get("ssl") or []) if p.get("price", 1e18) < entry]
+        tp, tp_basis = (max(pools) + buf, "ssl") if pools else (entry - 3.0 * atr_floor, "atr")
+    else:
+        return {"sl": 0.0, "tp": 0.0, "sl_basis": "none", "tp_basis": "none",
+                "risk": 0.0, "reward": 0.0, "rr": 0.0, "floored": False, "valid": False}
+
+    risk = abs(entry - sl)
+    reward = abs(tp - entry)
+    rr = (reward / risk) if risk > 0 else 0.0
+    return {"sl": round(sl, 2), "tp": round(tp, 2),
+            "sl_basis": sl_basis, "tp_basis": tp_basis,
+            "risk": round(risk, 4), "reward": round(reward, 4), "rr": round(rr, 2),
+            "floored": floored, "valid": bool(rr >= min_rr and risk >= floor)}
+
+
 def calc_stop_hunt(df, ms, curr_price, d_piv, mr_ms, atr_val):
     """Stop-Hunt Module — detect Smart Money liquidity sweeps.
 

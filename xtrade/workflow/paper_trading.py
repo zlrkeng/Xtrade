@@ -33,7 +33,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
 
+from xtrade import symbols
 from xtrade.config import DEFAULTS
+from xtrade.engineering.log_rotation import RotationPolicy, append_record
 from xtrade.engineering.persistence import load_log, save_trade_log
 from xtrade.risk.stops import TrailingStopManager
 
@@ -47,7 +49,8 @@ _TRADE_RETCODE_DONE = 10009
 _PAPER_TICKET_BASE = 900_000
 
 # Gold contract size: GOLDm# is broker-verified at 1 lot = 1 oz (XM Global).
-# Override per-symbol if you trade FX (EURUSD = 100_000).
+# Override per-symbol if you trade FX (EURUSD = 100_000); callers normally pass
+# the per-symbol value from xtrade.symbols.contract_size.
 _DEFAULT_CONTRACT_SIZE = 1.0
 
 
@@ -73,15 +76,33 @@ class SimulatedBroker:
     def __init__(self, paper_log_file: Optional[str] = None, *,
                  slippage_pct: float = 0.0,
                  contract_size: float = _DEFAULT_CONTRACT_SIZE,
+                 price_decimals: int = 2,
+                 rotate_log: bool = True,
                  spread: float = 0.0,
                  commission_per_lot: float = 0.0,
                  trailing: Optional[TrailingStopManager] = None):
         self.paper_log_file = paper_log_file or DEFAULTS.paper_trade_log_file
         self.slippage_pct = float(slippage_pct)
         self.contract_size = float(contract_size)
-        # Transaction-cost model. Both default to 0.0 so cost modeling is opt-in
-        # (existing paper/backtest behavior and golden-value tests are unchanged
-        # until a caller supplies real broker figures).
+        # Price rounding precision. Default 2 dp is gold-calibrated (preserves
+        # the original behaviour for existing callers / backtests); the
+        # dashboard passes 5 for FX, etc., so fills aren't corrupted
+        # (1.16591 must not round to 1.17).
+        self.price_decimals = int(price_decimals)
+        # rotate_log=False makes this broker's log a NON-rotating ledger. The
+        # firm's operational trade log rotates at 5000 records (fine — it's a
+        # bounded daemon log), but a *paper account* is a permanent ledger:
+        # rotation archives records out of the active file, and every reader
+        # here (list_open, _next_ticket_from_log, calc_full_trade_stats) reads
+        # the active file — so rotation would orphan open positions, undercount
+        # realized PnL, and reset the ticket sequence into collisions. The
+        # dashboard passes rotate_log=False; back-tests keep the default.
+        self._rotate_log = bool(rotate_log)
+        self._no_rotate_policy = RotationPolicy(
+            max_records=0, max_bytes=0, backup_count=0)
+        # Transaction-cost model (P3.3 graft from the engine). Both default 0.0 so
+        # cost modeling is opt-in — existing paper/backtest behavior + golden
+        # values stay unchanged until a caller supplies real broker figures.
         #   spread             — bid/ask spread in PRICE units (e.g. $/oz gold).
         #   commission_per_lot — round-turn commission in account currency / lot.
         self.spread = float(spread)
@@ -91,6 +112,22 @@ class SimulatedBroker:
         # Structure-based trailing stop. Default config: BE at +1R, then
         # ratchet behind swings once the move extends past +1.5R.
         self.trailing = trailing or TrailingStopManager()
+
+    def _persist(self, record, log_file) -> bool:
+        """Append one record; return True iff it actually hit disk.
+
+        Rotating callers go through the firm's ``save_trade_log``; ledger
+        callers (``rotate_log=False``) append with rotation disabled so no
+        record is ever archived out of the active file. The ledger path
+        surfaces a failed write (a transient atomic-replace contention under
+        rapid writes) so the caller can refuse to report a phantom fill —
+        a silently-dropped open record would otherwise make a position vanish
+        despite a success message."""
+        if self._rotate_log:
+            save_trade_log(record, trade_log_file=log_file)
+            return True
+        report = append_record(log_file, record, policy=self._no_rotate_policy)
+        return bool(report.get("appended", False))
 
     def _next_ticket_from_log(self) -> int:
         try:
@@ -110,11 +147,9 @@ class SimulatedBroker:
 
         Charges the FULL bid/ask spread once over the open→close cycle plus the
         round-turn commission. Spread is in price units, so its dollar cost is
-        ``spread × contract_size × lot`` (e.g. $0.32/oz × 1.0 × 1.0 = $0.32 for
-        a one-lot/one-ounce round turn; × 0.1 = $0.032 at the 0.1 broker min
-        lot). When ``spread`` and ``commission_per_lot`` are
-        both 0 (the default) this returns 0 and PnL is unchanged.
-        """
+        ``spread × contract_size × lot``. When ``spread`` and
+        ``commission_per_lot`` are both 0 (the default) this returns 0 and PnL
+        is unchanged."""
         return (self.spread * self.contract_size + self.commission_per_lot) * float(lot)
 
     # ── callable: matches execute_trade signature ─────────────────────────────
@@ -165,11 +200,12 @@ class SimulatedBroker:
                 return None, f"🚫 Compliance (paper, {verdict.rule}): {verdict.reason}"
 
         # Apply slippage symmetrically (BUY pays the ask = entry + slip)
+        dp = self.price_decimals
         slip = float(entry) * self.slippage_pct / 100.0
         if signal == "BUY":
-            fill_price = round(float(entry) + slip, 2)
+            fill_price = round(float(entry) + slip, dp)
         elif signal == "SELL":
-            fill_price = round(float(entry) - slip, 2)
+            fill_price = round(float(entry) - slip, dp)
         else:
             return None, f"Unknown signal: {signal!r} (expected BUY or SELL)"
 
@@ -181,14 +217,16 @@ class SimulatedBroker:
             "ticket": ticket,
             "signal": signal,
             "entry": fill_price,
-            "sl": round(float(sl), 2),
-            "tp": round(float(tp), 2),
+            "sl": round(float(sl), dp),
+            "tp": round(float(tp), dp),
             "lot": float(lot_size),
             "mode": "PAPER",
             "symbol": symbol,
             "strategy": strategy or "default",
         }
-        save_trade_log(record, trade_log_file=paper_log)
+        if not self._persist(record, paper_log):
+            self._next_ticket -= 1      # roll back the reserved ticket
+            return None, "🚫 [PAPER] write failed — order NOT recorded (try again)"
 
         try:
             self.trailing.register(
@@ -233,7 +271,7 @@ class SimulatedBroker:
         log_path = paper_log_file or self.paper_log_file
 
         if decision.changed:
-            save_trade_log(
+            self._persist(
                 {
                     "ts": datetime.now().isoformat(),
                     "ticket": ticket,
@@ -242,7 +280,7 @@ class SimulatedBroker:
                     "r_multiple": decision.r_multiple,
                     "reason": decision.reason,
                 },
-                trade_log_file=log_path,
+                log_path,
             )
 
         if decision.partial_close_lot > 0:
@@ -272,8 +310,10 @@ class SimulatedBroker:
         if opener is None:
             return
         direction = 1 if opener["signal"] == "BUY" else -1
+        _sym = opener.get("symbol", DEFAULTS.symbol)
         gross = (direction * (float(close_price) - float(opener["entry"]))
-                 * float(lot) * self.contract_size)
+                 * float(lot) * self.contract_size
+                 * symbols.usd_pnl_factor(_sym, close_price))
         cost = self._round_turn_cost(lot)
         self.total_cost += cost
         record = {
@@ -291,7 +331,7 @@ class SimulatedBroker:
             "strategy": opener.get("strategy", "default"),
             "result": "PARTIAL_WIN" if gross > 0 else "PARTIAL_LOSS" if gross < 0 else "PARTIAL_BE",
         }
-        save_trade_log(record, trade_log_file=paper_log_file)
+        self._persist(record, paper_log_file)
 
     def _rehydrate_trailing(self, ticket: int,
                               paper_log_file: Optional[str] = None) -> None:
@@ -367,13 +407,18 @@ class SimulatedBroker:
 
         direction = 1 if open_pos["signal"] == "BUY" else -1
         remaining_lot = max(0.0, float(open_pos["lot"]) - partial_lot)
-        # partial_pnl is already net of its own transaction cost; charge only the
-        # remaining lot's round-turn cost here.
+        sym = open_pos.get("symbol", DEFAULTS.symbol)
+        # × usd_pnl_factor converts a quote-currency P/L to USD (1.0 for USD
+        # pairs; 1/price for JPY pairs — the USDJPY-overstatement fix). partial_pnl
+        # was already converted when each partial was booked.
+        usd_factor = symbols.usd_pnl_factor(sym, close_price)
+        # partial_pnl is already net of its own partial cost; charge the
+        # remaining lot's round-turn cost here (partials + remaining = full lot).
         cost = self._round_turn_cost(remaining_lot)
         self.total_cost += cost
         gross_pnl = (
             direction * (float(close_price) - float(open_pos["entry"]))
-            * remaining_lot * self.contract_size
+            * remaining_lot * self.contract_size * usd_factor
         ) + partial_pnl
         pnl = round(gross_pnl - cost, 2)
 
@@ -385,7 +430,9 @@ class SimulatedBroker:
         except Exception:
             duration_min = 0.0
 
-        pips = round(abs(float(close_price) - float(open_pos["entry"])) * 10.0, 1)
+        # Pip count via the registry's pip size (was a gold-hard-coded ×10).
+        pips = round(abs(float(close_price) - float(open_pos["entry"]))
+                     / symbols.pip_size(sym), 1)
 
         effective_sl = latest_sl if latest_sl is not None else open_pos.get("sl")
         closed = {
@@ -394,7 +441,7 @@ class SimulatedBroker:
             "ticket": ticket,
             "signal": open_pos["signal"],
             "entry": open_pos["entry"],
-            "close": round(float(close_price), 2),
+            "close": round(float(close_price), self.price_decimals),
             "sl": effective_sl,
             "tp": open_pos.get("tp"),
             "lot": open_pos["lot"],
@@ -406,7 +453,9 @@ class SimulatedBroker:
             "symbol": open_pos.get("symbol", DEFAULTS.symbol),
             "strategy": open_pos.get("strategy", "default"),
         }
-        save_trade_log(closed, trade_log_file=log_path)
+        if not self._persist(closed, log_path):
+            return None, (f"🚫 [PAPER] close write failed — #{ticket} still OPEN "
+                          f"(try again)")
         self.trailing.forget(ticket)
         return closed, f"✅ [PAPER] Closed #{ticket} @{close_price} P/L: ${pnl:+.2f}"
 
@@ -466,7 +515,10 @@ def _cli():
             close_price = float(args[2])
         else:
             # Fetch current price from MT5
-            from xtrade.engineering.mt5_client import get_ohlcv, TF_MAP
+            try:
+                from xtrade.data import get_ohlcv, TF_MAP          # dashboard: data layer
+            except ImportError:                                    # engine: no xtrade.data pkg
+                from xtrade.engineering.mt5_client import get_ohlcv, TF_MAP
             df = get_ohlcv(DEFAULTS.symbol, TF_MAP["M1"], 5)
             close_price = round(float(df["close"].iloc[-1]), 2) if df is not None else 0.0
             print(f"(using current M1 close: {close_price})")

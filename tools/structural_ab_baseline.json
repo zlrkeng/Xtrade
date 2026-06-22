@@ -1,0 +1,63 @@
+{
+  "manifest": {
+    "symbol": "GOLDm#",
+    "timeframe": "H4",
+    "date_from": "2021-06-22T00:00:00",
+    "date_to": "2026-06-01T00:00:00",
+    "min_confidence": 65,
+    "account_balance": 1000.0,
+    "risk_percent": 1.0,
+    "sl_atr_mult": 1.5,
+    "tp_atr_mult": 3.0,
+    "max_holdtime_bars": 80,
+    "warmup_bars": 200,
+    "use_smc_derate": true,
+    "seven_filters": [
+      "use_asym_sizing",
+      "use_htf_filter",
+      "use_kill_zone",
+      "use_partial_tp",
+      "use_regime_filter",
+      "use_trailing_stop",
+      "use_volume_veto"
+    ]
+  },
+  "results": {
+    "lean__OFF": {
+      "trades": 58,
+      "net": 139.52,
+      "ret": 13.95,
+      "pf": 1.39,
+      "dd": 7.89,
+      "sharpe": 2.45,
+      "struct_computes": 0
+    },
+    "lean__ON": {
+      "trades": 61,
+      "net": 117.79,
+      "ret": 11.78,
+      "pf": 1.29,
+      "dd": 9.14,
+      "sharpe": 1.82,
+      "struct_computes": 31
+    },
+    "full7__OFF": {
+      "trades": 13,
+      "net": 78.33,
+      "ret": 4.41,
+      "pf": 3.52,
+      "dd": 1.07,
+      "sharpe": 9.02,
+      "struct_computes": 0
+    },
+    "full7__ON": {
+      "trades": 13,
+      "net": 78.42,
+      "ret": 4.41,
+      "pf": 3.53,
+      "dd": 1.07,
+      "sharpe": 9.04,
+      "struct_computes": 1
+    }
+  }
+}

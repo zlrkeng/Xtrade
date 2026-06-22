@@ -361,6 +361,22 @@ def analyze(
         tp1_p = d_piv["S1"]; tp2_p = d_piv["S2"]; tp3_p = d_piv["S3"]
     else:
         entry_p = sl_p = tp1_p = tp2_p = tp3_p = 0
+    # ── P3.6 structural SL override (H4-only, conf>=65, flag-gated) ───────────
+    # Replace the wide ATR stop with a structural level (just beyond the protective
+    # OB/FVG) when valid, so the risk-based lot below reflects the tighter, VALID
+    # stop. STRICT guardrails: H4 timeframe ONLY and confidence >= 65 — otherwise
+    # fall back to the ATR baseline (the conf=55 stress traded drawdown for return,
+    # so marginal setups keep the wide stop). The 0.5xATR noise floor inside
+    # calc_structural_stop caps the sizing risk; the SMC trap-veto guards the level.
+    if (signal in ("BUY", "SELL") and getattr(s, "enable_structural_sl", False)
+            and s.timeframe == "H4" and confidence >= 65):
+        try:
+            from xtrade.risk.stops import calc_structural_stop
+            _ss = calc_structural_stop(entry_p, signal, ict_zones, ms, atr_floor)
+            if _ss["valid"]:
+                sl_p = _ss["sl"]
+        except Exception:
+            pass
     lot = (lot_size_calc(entry_p, sl_p, account_balance=s.account_balance,
                          risk_percent=s.risk_percent,
                          contract_size=symbols.contract_size(s.symbol),

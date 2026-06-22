@@ -170,6 +170,16 @@ class Settings:
     # the min_conf=55 marginal-setup stress): the tuned selective trap-veto
     # maintained or improved Max DD and PF across every fold, with no return cost.
     enable_smc_confluence: bool = True
+    # P3.6 — structural SL overlay (risk.stops.calc_structural_stop). When True, the
+    # LIVE decision (analysis.analyze) places the stop just beyond the protective
+    # OB/FVG instead of a wide ATR stop, so risk-based sizing reflects the tighter,
+    # VALID stop. STRICT guardrails (enforced in analyze): H4 timeframe ONLY, and
+    # only when signal confidence >= 65 — below that it falls back to the ATR
+    # baseline (we do not trade drawdown for return on marginal setups). The
+    # 0.5xATR noise floor + the SMC trap-veto protect the tighter stop. Default
+    # False; flip on only after a human-in-the-loop review. Validated H4-native
+    # (multi-fold OOS: +26% net, PF 1.75->1.98, CVaR-95 -76%; H1 failed = TF noise).
+    enable_structural_sl: bool = False
 
     # ─── Section 4 — JSON log rotation (xtrade.engineering.log_rotation) ─────
     # The trade log + volume monitor log are append-only JSON arrays. Without

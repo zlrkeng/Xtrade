@@ -177,9 +177,11 @@ class Settings:
     # only when signal confidence >= 65 — below that it falls back to the ATR
     # baseline (we do not trade drawdown for return on marginal setups). The
     # 0.5xATR noise floor + the SMC trap-veto protect the tighter stop. Default
-    # False; flip on only after a human-in-the-loop review. Validated H4-native
-    # (multi-fold OOS: +26% net, PF 1.75->1.98, CVaR-95 -76%; H1 failed = TF noise).
-    enable_structural_sl: bool = True
+    # False. DEMOTED 2026-06-22: the original +26% validation was NOT reproducible
+    # (committed harness tools/run_structural_ab.py: overlay non-additive / mildly
+    # harmful across conf 55-65, SMC on/off; near-inert on the live full-7 stack).
+    # Do NOT re-arm without a faithful, reproducible OOS validation in that harness.
+    enable_structural_sl: bool = False
 
     # ─── Section 4 — JSON log rotation (xtrade.engineering.log_rotation) ─────
     # The trade log + volume monitor log are append-only JSON arrays. Without

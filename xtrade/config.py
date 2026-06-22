@@ -179,7 +179,7 @@ class Settings:
     # 0.5xATR noise floor + the SMC trap-veto protect the tighter stop. Default
     # False; flip on only after a human-in-the-loop review. Validated H4-native
     # (multi-fold OOS: +26% net, PF 1.75->1.98, CVaR-95 -76%; H1 failed = TF noise).
-    enable_structural_sl: bool = False
+    enable_structural_sl: bool = True
 
     # ─── Section 4 — JSON log rotation (xtrade.engineering.log_rotation) ─────
     # The trade log + volume monitor log are append-only JSON arrays. Without

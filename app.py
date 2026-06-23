@@ -294,7 +294,7 @@ def save_trade_log(record):
 MODE = "LIVE"  # set by the sidebar; default before sidebar runs
 
 
-def execute_trade(signal, entry, sl, tp, lot_size, *, strategy="dashboard_inline"):
+def execute_trade(signal, entry, sl, tp, lot_size, *, strategy="dashboard_inline", regime=None):
     """Wrapper used by the dashboard's inline FIRE button. Tags fills as
     'dashboard_inline' by default so per-strategy stats can separate them
     from pipeline-driven and daemon-driven trades.
@@ -304,7 +304,7 @@ def execute_trade(signal, entry, sl, tp, lot_size, *, strategy="dashboard_inline
                                     symbol=SYMBOL, strategy=strategy)
     return _execution.execute_trade(signal, entry, sl, tp, lot_size,
                                     symbol=SYMBOL, trade_log_file=TRADE_LOG_FILE,
-                                    strategy=strategy)
+                                    strategy=strategy, regime=regime)
 
 def get_positions():
     return _execution.get_positions(symbol=SYMBOL)

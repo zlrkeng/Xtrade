@@ -17,7 +17,7 @@ from xtrade.engineering.persistence import load_log, save_trade_log
 
 
 def execute_trade(signal, entry, sl, tp, lot_size, *, symbol=None, trade_log_file=None,
-                   skip_risk_checks=False, strategy=None):
+                   skip_risk_checks=False, strategy=None, regime=None):
     """Production-grade order execution.
 
     Auto-detect digits and filling policy, reconnect MT5 if disconnected,
@@ -119,19 +119,22 @@ def execute_trade(signal, entry, sl, tp, lot_size, *, symbol=None, trade_log_fil
     res = mt5.order_send(req)
     if res.retcode != mt5.TRADE_RETCODE_DONE:
         return None, f"Error {res.retcode}: {res.comment}"
-    save_trade_log(
-        {
-            "ts": datetime.now().isoformat(),
-            "ticket": res.order,
-            "signal": signal,
-            "entry": price,
-            "sl": sl,
-            "tp": tp,
-            "lot": lot_size,
-            "strategy": strategy or "default",
-        },
-        trade_log_file=trade_log_file,
-    )
+    _open_rec = {
+        "ts": datetime.now().isoformat(),
+        "ticket": res.order,
+        "signal": signal,
+        "entry": price,
+        "sl": sl,
+        "tp": tp,
+        "lot": lot_size,
+        "strategy": strategy or "default",
+    }
+    # Point-in-time volatility regime, stamped only when the caller supplies it.
+    # Pure metadata: NEVER read by any order/sizing/gate logic. Omitted when None
+    # so every existing caller's record stays byte-identical (behaviour-neutral).
+    if regime is not None:
+        _open_rec["regime"] = regime
+    save_trade_log(_open_rec, trade_log_file=trade_log_file)
     return res, f"✅ Order #{res.order} sent! {signal} {lot_size}lot @{price}"
 
 
@@ -197,33 +200,35 @@ def close_pos(ticket, *, symbol=None, trade_log_file=None):
         # Look up the strategy tag from the original open record so the
         # close inherits it (preserves per-strategy attribution).
         opener_strategy = "default"
+        opener_regime = None
         try:
             for _t in load_log(trade_log_file):
                 if _t.get("ticket") == ticket and "profit" not in _t:
                     opener_strategy = _t.get("strategy", "default")
+                    opener_regime = _t.get("regime")   # inherit the entry regime
                     break
         except Exception:
             pass
 
-        save_trade_log(
-            {
-                "ts_open": datetime.fromtimestamp(p.time).isoformat(),
-                "ts_close": datetime.now().isoformat(),
-                "ticket": ticket,
-                "signal": side,
-                "entry": p.price_open,
-                "close": price,
-                "sl": p.sl,
-                "tp": p.tp,
-                "lot": p.volume,
-                "profit": profit,
-                "pips": pips,
-                "duration_min": duration_min,
-                "result": "WIN" if profit > 0 else "LOSS" if profit < 0 else "BE",
-                "strategy": opener_strategy,
-            },
-            trade_log_file=trade_log_file,
-        )
+        _close_rec = {
+            "ts_open": datetime.fromtimestamp(p.time).isoformat(),
+            "ts_close": datetime.now().isoformat(),
+            "ticket": ticket,
+            "signal": side,
+            "entry": p.price_open,
+            "close": price,
+            "sl": p.sl,
+            "tp": p.tp,
+            "lot": p.volume,
+            "profit": profit,
+            "pips": pips,
+            "duration_min": duration_min,
+            "result": "WIN" if profit > 0 else "LOSS" if profit < 0 else "BE",
+            "strategy": opener_strategy,
+        }
+        if opener_regime is not None:        # carry the entry regime onto the close
+            _close_rec["regime"] = opener_regime
+        save_trade_log(_close_rec, trade_log_file=trade_log_file)
         return res, f"✅ Closed! P/L: ${profit:.2f}"
     return None, f"Err {res.retcode}"
 

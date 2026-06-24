@@ -242,6 +242,7 @@ def backtest(symbol: Optional[str] = None,
     n_smc_skips = 0
     n_struct_sl = 0
     n_struct_tp = 0
+    regime_by_ticket: dict = {}   # ticket -> entry volatility regime, for per-regime stats
     equity_curve: list[float] = []
     cumulative_pnl = 0.0
 
@@ -601,6 +602,11 @@ def backtest(symbol: Optional[str] = None,
                 "lot": trade_lot,
                 "opened_at_idx": i,
             })
+            # Stamp the entry volatility regime (symmetric with the live execution
+            # regime stamp) for per-regime stats. Metadata only — never feeds back
+            # into the sim's order/sizing/gate logic.
+            _entry_regime, _ = detect_volatility_regime(0, adr_pctile_cached)
+            regime_by_ticket[res.order] = _entry_regime
             if verbose:
                 print(f"  bar {i} {bar['time']}: OPEN {hint_action} @{entry} sl={sl} tp={tp} (conf={conf})")
 
@@ -618,6 +624,12 @@ def backtest(symbol: Optional[str] = None,
         stats = calc_full_trade_stats(tmp_log)
         trades_full = load_log(tmp_log)
         trades_closed = [t for t in trades_full if "profit" in t]
+        # Carry the entry regime onto each closed trade (by ticket) — mirrors the
+        # live close-record inheritance, enabling per-regime backtest stats.
+        for _t in trades_closed:
+            _rg = regime_by_ticket.get(_t.get("ticket"))
+            if _rg is not None:
+                _t["regime"] = _rg
 
         # Drawdown as a percentage of starting balance (the KPI uses this)
         dd_pct = (stats["max_drawdown"] / starting_balance * 100.0) if starting_balance > 0 else 0.0

@@ -1,0 +1,36 @@
+{
+  "generated_at": "2026-06-23T23:53:51.320161",
+  "log": "winter_trade_log.json",
+  "closed_trades": 0,
+  "current_regime": "NORMAL",
+  "equity": {
+    "start": 10000.0,
+    "current": 10000.0,
+    "peak": 10000.0,
+    "net_pnl": 0.0,
+    "current_dd_frac": 0.0,
+    "max_dd_frac": 0.0
+  },
+  "consecutive_losses": 0,
+  "today_pnl": 0.0,
+  "regime_buckets": {},
+  "recommendation": {
+    "risk_multiplier": 1.0,
+    "current_risk_percent": 1.0,
+    "recommended_risk_percent": 1.0,
+    "severity": "OK",
+    "reasons": [
+      "edge intact \u2014 drawdown, streak, daily-loss and regime all within tolerance"
+    ]
+  },
+  "stats": {
+    "total": 0,
+    "win_rate": 0,
+    "profit_factor": 0,
+    "expectancy": 0,
+    "net_pnl": 0,
+    "max_drawdown": 0,
+    "max_consecutive_losses": 0,
+    "sharpe": 0
+  }
+}

@@ -55,3 +55,15 @@ def stddev(close: pd.Series, timeperiod: int = 10, nbdev: float = 1.0) -> pd.Ser
     """Rolling standard deviation (TA-Lib STDDEV). Basis for the P5 dynamic stop."""
     out = talib.STDDEV(_arr(close), timeperiod=timeperiod, nbdev=nbdev)
     return pd.Series(out, index=close.index, name="stddev")
+
+
+def efficiency_ratio(close: pd.Series, window: int = 10) -> pd.Series:
+    """Kaufman Efficiency Ratio in [0,1]: ~1 = clean trend, ~0 = choppy/range.
+
+    ER = |net change over window| / sum(|bar-to-bar change|). The regime gate for
+    the turning-point hedge (KAMA's own internal trend-cleanliness measure).
+    """
+    change = (close - close.shift(window)).abs()
+    vol = close.diff().abs().rolling(window).sum()
+    er = change / vol.replace(0.0, np.nan)
+    return pd.Series(er, index=close.index, name="efficiency_ratio")

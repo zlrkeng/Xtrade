@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 import vectorbt as vbt
 from vectorbt.portfolio.enums import Direction, SizeType
@@ -44,12 +45,18 @@ def run(df: pd.DataFrame, signals: SignalSet,
     exits = pd.Series(signals.exits.to_numpy(), index=idx)
     sl_stop = _dynamic_sl(signals, close, config.sl_atr_mult)
 
+    # Per-bar size (e.g. vol-targeting) overrides the scalar config size.
+    if signals.size is not None:
+        size_arg = pd.Series(np.asarray(signals.size, dtype=float), index=idx).fillna(0.0)
+    else:
+        size_arg = config.size
+
     return vbt.Portfolio.from_signals(
         close=close,
         entries=entries,
         exits=exits,
         init_cash=config.init_cash,
-        size=config.size,
+        size=size_arg,
         size_type=SizeType.Percent,
         direction=_DIRECTION[config.direction],
         sl_stop=sl_stop,

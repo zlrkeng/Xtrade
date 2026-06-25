@@ -21,8 +21,10 @@ reports/*.pdf
 **/*.db
 *.pkl
 
-# Raw research papers — the PARSED .md digests ARE tracked, the PDFs are not
-digest-research-paper/*.pdf
+# Raw research material (pdf/docx/pptx/epub/…) is NOT tracked — only the PARSED
+# .md digests + the index. Format-agnostic: ignore everything except *.md.
+digest-research-paper/*
+!digest-research-paper/*.md
 
 # Jupyter conversion artifacts
 development/*.nbconvert.ipynb

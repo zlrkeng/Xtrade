@@ -7,8 +7,8 @@ decorators), so ``build_strategy("kama_bbands_v1")`` works after a single
 from .base import BaseStrategy, SignalSet, crossed_above, crossed_below
 from .registry import available, build_strategy, register
 
-# Side-effect import: registers the "kama_bbands_v1" strategy.
-from . import kama_bbands_v1  # noqa: F401
+# Side-effect imports: register the bundled strategies.
+from . import jpm_ts_momentum_v1, kama_bbands_v1, kama_bbands_v2  # noqa: F401
 
 __all__ = [
     "BaseStrategy", "SignalSet", "crossed_above", "crossed_below",

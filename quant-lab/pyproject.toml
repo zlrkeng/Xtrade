@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xtrade-quant-lab"
+version = "0.1.0"
+description = "Xtrade Quant Research & Vectorized Backtesting Lab — isolated 3.11 environment, zero-drift from the live Production Engine."
+# Pin to 3.11 so an accidental `pip install -e .` on the 3.14 Production
+# interpreter is REFUSED rather than silently polluting the live env.
+requires-python = ">=3.11,<3.12"
+# The heavy scientific stack is installed separately and pinned in
+# requirements.txt / requirements.lock.txt — deliberately NOT redeclared here so
+# `pip install -e .` (editable install of `src/`) never re-resolves them.
+dependencies = []
+
+[tool.setuptools.packages.find]
+# Expose the `src/` library as an importable, editable package tree.
+include = ["src*"]

@@ -1,0 +1,28 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Xtrade Quant-Lab — local / large / regenerable artifacts
+# (repo-root .gitignore already covers .venv/, __pycache__, .ipynb_checkpoints)
+# Track: source (src/, run_*/), docs/vault (research/, digest .md), notebook,
+#        requirements*.txt, pyproject.toml. Ignore everything below.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Isolated 3.11 interpreter env — reproduce from requirements.lock.txt
+.venv/
+
+# Cached & snapshotted market data (regenerable by data adapters)
+# Leading slash anchors to the lab root so it does NOT match src/data/ (source!).
+/data/
+
+# Generated backtest reports / tearsheets
+reports/*.html
+reports/*.png
+reports/*.pdf
+
+# Optuna study databases & pickled studies
+**/*.db
+*.pkl
+
+# Raw research papers — the PARSED .md digests ARE tracked, the PDFs are not
+digest-research-paper/*.pdf
+
+# Jupyter conversion artifacts
+development/*.nbconvert.ipynb

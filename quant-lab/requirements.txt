@@ -1,0 +1,45 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Xtrade Quant-Lab — dependency INTENT (top-level, human-curated)
+# ─────────────────────────────────────────────────────────────────────────────
+# This file is the "what we want". The exact, reproducible resolution (full
+# transitive tree with pins) is captured in requirements.lock.txt via
+# `pip freeze` after a clean install — see README.md §Bootstrap.
+#
+# HARD RULES:
+#   * Interpreter: Python 3.11 ONLY (see .python-version). NEVER install any of
+#     this into the 3.14 Production interpreter — that would risk math drift in
+#     the live engine (numpy/pandas resolver upgrades).
+#   * OpenBB: core + the yfinance provider ONLY. NOT openbb[all].
+#   * Install ORDER matters on Windows (TA-Lib first). See README.md.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Core scientific stack ────────────────────────────────────────────────────
+numpy
+pandas
+matplotlib
+
+# ── Vectorized backtesting engine (pulls in numba) ───────────────────────────
+vectorbt
+
+# ── Technical indicators ─────────────────────────────────────────────────────
+# Windows: requires a binary wheel (no system C lib). See README §TA-Lib.
+TA-Lib
+
+# ── Data ingestion: OpenBB — STRICTLY core + equity router + yfinance provider ─
+# NOT the `openbb` meta (it pulls ~31 first-party extensions). openbb-core ships
+# the `from openbb import obb` shim; equity+yfinance only depend on core.
+openbb-core
+openbb-equity
+openbb-yfinance
+yfinance
+
+# ── Performance analytics & reporting ────────────────────────────────────────
+quantstats
+tabulate
+
+# ── Hyperparameter optimization (run_optimize_engine) ────────────────────────
+optuna
+
+# ── Notebook orchestration (development/tradingsystem.ipynb) ─────────────────
+jupyterlab
+ipykernel

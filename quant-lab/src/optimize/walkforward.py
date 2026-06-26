@@ -115,10 +115,25 @@ def _from_dict_xs(d: dict) -> tuple[dict, dict]:
              "target_gross": d["target_gross"]}, {})
 
 
+def _suggest_liqsweep(trial) -> tuple[dict, dict]:
+    strat = {
+        "swing_k": trial.suggest_int("swing_k", 2, 5),
+        "lookback_w": trial.suggest_int("lookback_w", 10, 60),
+        "max_hold": trial.suggest_int("max_hold", 5, 20),
+    }
+    return strat, {}
+
+
+def _from_dict_liqsweep(d: dict) -> tuple[dict, dict]:
+    return ({"swing_k": d["swing_k"], "lookback_w": d["lookback_w"],
+             "max_hold": d["max_hold"]}, {})
+
+
 _SEARCH = {
     "kama_bbands_v1": (_suggest_kama, _from_dict_kama),
     "ts_trend_significance_v1": (_suggest_tstrend, _from_dict_tstrend),
     "xs_momentum_v1": (_suggest_xs, _from_dict_xs),
+    "liquidity_sweep_v1": (_suggest_liqsweep, _from_dict_liqsweep),
 }
 
 

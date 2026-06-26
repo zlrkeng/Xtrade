@@ -81,9 +81,14 @@ Every entry is a wikilink to a full digest carrying strict YAML taxonomy
   `tradability/theoretical`. *(Contains rough-vol / Hawkes ideas worth mining IF we
   ever pursue a volatility/microstructure paradigm.)*
 
-## 🕯️ Price Action / Smart Money Concepts — practitioner tier  *(queued)*
-- 🕒 ~46 retail trading guides (order blocks, FVG, liquidity sweeps, market
-  structure). Lower rigor; to be triaged for any falsifiable, codifiable rules.
+## 🕯️ Price Action / Smart Money Concepts — practitioner tier
+- ✅ **Liquidity Sweep / Stop-Hunt Reversal** (codified from guides 28/38) →
+  `liquidity_sweep_v1`. **FALSIFIED & robustly anti-predictive** on EURUSD daily
+  (robust-WFA OOS Sharpe −1.75, 0/7 folds). The retail reversal narrative is
+  *backwards* — price CONTINUES through sweeps; the inverse is +2.06 Sharpe gross
+  but cost-eaten (~0 net @20bp). Net-untradeable on daily FX. *(SMC sweeps are an
+  intraday concept — daily isn't their habitat; intraday data needed for a fair test.)*
+- 🕒 ~45 remaining retail guides (order blocks, FVG, market structure). Lower rigor.
 
 ---
 

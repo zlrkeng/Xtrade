@@ -40,6 +40,9 @@ tabulate
 # ── Hyperparameter optimization (run_optimize_engine) ────────────────────────
 optuna
 
+# ── Econometrics: cointegration (Engle-Granger), ADF (stat-arb / pairs) ───────
+statsmodels
+
 # ── Notebook orchestration (development/tradingsystem.ipynb) ─────────────────
 jupyterlab
 ipykernel

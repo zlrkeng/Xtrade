@@ -20,13 +20,22 @@ import pandas as pd
 
 @dataclass
 class SignalSet:
-    """The strategy→engine payload. Boolean entries/exits + optional risk arrays."""
+    """The strategy→engine payload.
 
-    entries: pd.Series
-    exits: pd.Series
+    Two execution modes (the engine dispatches on which is populated):
+      * **single-asset** — boolean ``entries``/``exits`` (+ optional ``sl_stop`` /
+        ``tp_stop`` / ``size``) ⇒ ``vbt.Portfolio.from_signals``.
+      * **cross-sectional** — a 2-D ``weights`` frame (time × assets, signed target
+        portfolio weights) ⇒ ``vbt.Portfolio.from_orders`` (target-percent).
+    """
+
+    entries: Optional[pd.Series] = None
+    exits: Optional[pd.Series] = None
     sl_stop: Optional[pd.Series] = None   # per-bar stop as a FRACTION (e.g. 0.03)
     tp_stop: Optional[pd.Series] = None   # per-bar take-profit as a fraction
     size: Optional[pd.Series] = None
+    #: cross-sectional target weights (time × assets); long +, short −.
+    weights: Optional[pd.DataFrame] = None
     #: free-form context — indicators frame, resolved params, etc.
     meta: dict = field(default_factory=dict)
 

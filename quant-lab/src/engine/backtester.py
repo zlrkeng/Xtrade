@@ -34,9 +34,36 @@ def _dynamic_sl(signals: SignalSet, close: pd.Series, mult: float) -> Optional[p
     return mult * sd / close
 
 
-def run(df: pd.DataFrame, signals: SignalSet,
+def _run_weights(data, signals: SignalSet, config: BacktestConfig) -> "vbt.Portfolio":
+    """Cross-sectional path: rebalance to signed target weights (one grouped,
+    cash-sharing portfolio). ``data`` is a MarketData panel; pf.returns() is the
+    1-D portfolio return — so the robust optimizer is unaffected."""
+    close = data.close
+    weights = (signals.weights
+               .reindex(index=close.index, columns=close.columns)
+               .fillna(0.0))
+    return vbt.Portfolio.from_orders(
+        close=close,
+        size=weights,
+        size_type=SizeType.TargetPercent,
+        direction=Direction.Both,
+        cash_sharing=True,
+        group_by=True,
+        call_seq="auto",          # sell-before-buy on rebalance
+        init_cash=config.init_cash,
+        fees=config.fees,
+        slippage=config.slippage,
+        freq=config.freq,
+    )
+
+
+def run(df, signals: SignalSet,
         config: Optional[BacktestConfig] = None) -> "vbt.Portfolio":
     config = config or BacktestConfig()
+
+    # Dispatch: cross-sectional weights -> from_orders; else single-asset signals.
+    if signals.weights is not None:
+        return _run_weights(df, signals, config)
 
     # Re-index everything onto the time axis (RangeIndex -> DatetimeIndex).
     idx = pd.DatetimeIndex(df["time"])

@@ -148,10 +148,33 @@ def _robust_calmar(pf, n_boot: int, block: int, alpha: float, rng) -> float:
     return float(np.percentile(vals, alpha * 100.0))
 
 
+# ── data-access shims: drive a single-asset df OR a multi-asset MarketData ────
+
+def _data_len(data) -> int:
+    return len(data)
+
+
+def _data_slice(data, a: int, b: int):
+    if hasattr(data, "slice"):                       # MarketData panel
+        return data.slice(a, b)
+    return data.iloc[a:b].reset_index(drop=True)     # single-asset frame (unchanged)
+
+
+def _data_time(data, i):
+    if hasattr(data, "time"):                        # MarketData panel
+        return data.time[i]
+    return data.iloc[i]["time"]                      # single-asset frame (unchanged)
+
+
 def _evaluate(df, strat_params, engine, strategy_name, base_cfg):
     strat = build_strategy(strategy_name, strat_params)
     sigs = strat.generate_signals(df)
-    if int(sigs.entries.sum()) == 0:          # degenerate: no trades
+    if sigs.weights is not None:                      # cross-sectional path
+        active = int((sigs.weights.abs().to_numpy() > 0).any(axis=1).sum())
+        if active == 0:
+            return None, 0
+        return bt.run(df, sigs, replace(base_cfg, **engine)), active
+    if int(sigs.entries.sum()) == 0:                  # single-asset: no trades
         return None, 0
     cfg = replace(base_cfg, **engine)
     return bt.run(df, sigs, cfg), int(sigs.entries.sum())
@@ -193,15 +216,15 @@ def run_walk_forward(df: pd.DataFrame, strategy_name: str = "kama_bbands_v1",
                      base_cfg: Optional[BacktestConfig] = None) -> WFResult:
     cfg = cfg or WFConfig()
     base_cfg = base_cfg or BacktestConfig.zero_cost()
-    folds = _folds(len(df), cfg)
+    folds = _folds(_data_len(df), cfg)
     if not folds:
         raise ValueError(
-            f"no folds for n={len(df)}; reduce is_len/oos_len ({cfg.is_len}/{cfg.oos_len})")
+            f"no folds for n={_data_len(df)}; reduce is_len/oos_len ({cfg.is_len}/{cfg.oos_len})")
 
     rows, oos_segments = [], []
     for i, (is0, is1, oos0, oos1) in enumerate(folds):
-        df_is = df.iloc[is0:is1].reset_index(drop=True)
-        df_oos = df.iloc[oos0:oos1].reset_index(drop=True)
+        df_is = _data_slice(df, is0, is1)
+        df_oos = _data_slice(df, oos0, oos1)
 
         study = optuna.create_study(direction="maximize",
                                     sampler=TPESampler(seed=cfg.seed))
@@ -221,10 +244,10 @@ def run_walk_forward(df: pd.DataFrame, strategy_name: str = "kama_bbands_v1",
                               for k, v in chosen.items())
         rows.append({
             "fold": i + 1,
-            "is_start": df.iloc[is0]["time"].date(),
-            "is_end": df.iloc[is1 - 1]["time"].date(),
-            "oos_start": df.iloc[oos0]["time"].date(),
-            "oos_end": df.iloc[oos1 - 1]["time"].date(),
+            "is_start": _data_time(df, is0).date(),
+            "is_end": _data_time(df, is1 - 1).date(),
+            "oos_start": _data_time(df, oos0).date(),
+            "oos_end": _data_time(df, oos1 - 1).date(),
             "params": params_str,
             "IS_calmar": round(float(study.best_value), 3),
             "OOS_calmar": round(oos_calmar, 3),

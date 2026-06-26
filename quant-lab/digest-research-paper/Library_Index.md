@@ -14,7 +14,7 @@ Every entry is a wikilink to a full digest carrying strict YAML taxonomy
 **Legend:** ✅ digested · 🕒 queued (not yet read).
 
 > Protocol: strict one-by-one, deep mathematical read, **no batch summaries.**
-> Digested so far: **5** entries (3 full digests + 1 ML reference + 1 off-topic stub).
+> Digested so far: **8** entries (6 full digests + 1 ML reference + 1 off-topic stub).
 
 ---
 
@@ -36,7 +36,15 @@ Every entry is a wikilink to a full digest carrying strict YAML taxonomy
   momentum vs fast reversion at turning points. *The rigorous version of our
   falsified kama_bbands_v2.* `tradability/needs_data` (multi-asset futures + ML
   stack); portable nugget = the **GP-CPD severity score as a regime filter**.
-- 🕒 Constructing Time-Series Momentum Portfolios with Deep Multi-Task Learning  *(`3.2`)*
+- ✅ [[Improving TSMOM - Volatility Estimators and Trading Signals (Baltas Kosowski)]]
+  — UBS/Imperial: range-based **Yang–Zhang volatility** + a **linear-trend
+  t-statistic ("sparse") signal** that cuts turnover ~⅔ at ~same Sharpe.
+  **Most actionable single-asset paper; two lean upgrades for our engine.**
+  `tradability/live_ready`.
+- ✅ [[Constructing TSMOM Portfolios with Deep Multi-Task Learning (Ong Herremans)]]
+  — SUTD: multi-task net jointly learns positions + volatility forecasting.
+  `tradability/needs_data` (ML + multi-asset); its non-ML lesson = the Baltas–
+  Kosowski vol-estimator point.
 
 ## ⚙️ ML Methods & Optimization — reference only, **NOT strategies**
 - ✅ [[Continuous Time Analysis of Momentum Methods]] — 🚩 *mis-named:* "momentum"
@@ -44,8 +52,11 @@ Every entry is a wikilink to a full digest carrying strict YAML taxonomy
   momentum. ODE/modified-equation analysis. `tradability/not_applicable`.
   **Verdict: zero trading content; ML-toolchain reference only.**
 
-## 🛡️ Robust Optimization & Portfolio Risk  *(queued)*
-- 🕒 (Non-Parametric) Bootstrap Robust Optimization for Portfolios & Trading Strategies  *(`1.5`)*
+## 🛡️ Robust Optimization & Portfolio Risk
+- ✅ [[Bootstrap Robust Optimization for Portfolios and Trading Strategies (Oliveira et al)]]
+  — USP/UCL: non-parametric **bootstrap** of the objective ⇒ optimize a
+  worst-case **percentile** of utility for params that *generalize*. **The
+  antidote to our Optuna-overfits / FRAGILE-WFA problem.** `tradability/live_ready`.
 
 ## 🚫 Off-topic / mislabeled — stubs (NOT trading, no full digest)
 - 🚩 **`1.4Fast and Slow Momentum Strategies.pdf`** → actually *"Quantum–Classical

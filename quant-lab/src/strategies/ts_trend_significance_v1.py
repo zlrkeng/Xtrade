@@ -1,10 +1,14 @@
 """ts_trend_significance_v1 — linear-trend t-statistic "sparse" momentum.
 
-✅ RESULT (2026-06-25): KEEPER (conditional). On AAPL 2021-26 it trades 6x less
-than KAMA v1 with near cost-immunity (Sharpe 0.52 gross -> 0.50 net@5bp). It loses
-to KAMA on cheap/liquid execution but WINS above ~12-15bp/side (at 40bp KAMA is
-net-negative, this holds Sharpe 0.35). The right tool for spread-heavy / illiquid
-/ small-account execution (e.g. live MT5 gold/FX). See the digest §6.
+⚠️ RESULT (2026-06-25): the in-sample cost-crossover edge does NOT survive robust
+walk-forward. In-sample it trades 6x less than KAMA with near cost-immunity (the
+~15bp crossover). BUT under robust block-bootstrap WFA, KAMA wins net at BOTH low
+(Sharpe 1.02 vs 0.91) AND high cost (0.60 vs -0.33) — ts_trend is too SPARSE
+single-asset (~6-9 trades total ⇒ ~0.4 trades/quarter) to generalize OOS (folds+
+2-3/14). Low turnover helps cost-drag but low trade COUNT makes it OOS-fragile.
+Re-tagged needs_data: the cost edge needs cross-asset BREADTH (Baltas-Kosowski's
+75 futures), not one symbol. Yang-Zhang vol remains a live_ready reusable win.
+See the digest §7.
 
 
 From [[Improving TSMOM - Volatility Estimators and Trading Signals (Baltas Kosowski)]].

@@ -59,28 +59,47 @@ class WFResult:
     cfg: WFConfig
 
 
-# ── parameter space (strategy + risk) ────────────────────────────────────────
+# ── parameter spaces (per strategy) ──────────────────────────────────────────
+# Each entry: (suggest_fn(trial) -> (strat_params, engine_overrides),
+#              from_dict_fn(best_params) -> (strat_params, engine_overrides)).
 
-def _suggest(trial) -> tuple[dict, dict]:
-    """Sample (strategy_params, engine_overrides)."""
-    kama_fast = trial.suggest_int("kama_fast", 3, 15)
-    kama_gap = trial.suggest_int("kama_gap", 8, 35)          # slow = fast + gap
-    bb_nbdev = trial.suggest_float("bb_nbdev", 1.5, 3.0)
-    sl_mult = trial.suggest_float("sl_atr_mult", 2.0, 4.0)
-    tp_stop = trial.suggest_float("tp_stop", 0.20, 0.60)
-    return _assemble(kama_fast, kama_gap, bb_nbdev, sl_mult, tp_stop)
-
-
-def _assemble(kama_fast, kama_gap, bb_nbdev, sl_mult, tp_stop) -> tuple[dict, dict]:
-    strat = {"kama_fast": kama_fast, "kama_slow": kama_fast + kama_gap,
-             "bb_nbdev": bb_nbdev}
-    engine = {"sl_atr_mult": sl_mult, "tp_stop": tp_stop}
-    return strat, engine
+def _suggest_kama(trial) -> tuple[dict, dict]:
+    strat = {
+        "kama_fast": (kf := trial.suggest_int("kama_fast", 3, 15)),
+        "kama_slow": kf + trial.suggest_int("kama_gap", 8, 35),   # slow = fast + gap
+        "bb_nbdev": trial.suggest_float("bb_nbdev", 1.5, 3.0),
+    }
+    return strat, {"sl_atr_mult": trial.suggest_float("sl_atr_mult", 2.0, 4.0),
+                   "tp_stop": trial.suggest_float("tp_stop", 0.20, 0.60)}
 
 
-def _params_from_dict(d: dict) -> tuple[dict, dict]:
-    return _assemble(d["kama_fast"], d["kama_gap"], d["bb_nbdev"],
-                     d["sl_atr_mult"], d["tp_stop"])
+def _from_dict_kama(d: dict) -> tuple[dict, dict]:
+    strat = {"kama_fast": d["kama_fast"], "kama_slow": d["kama_fast"] + d["kama_gap"],
+             "bb_nbdev": d["bb_nbdev"]}
+    return strat, {"sl_atr_mult": d["sl_atr_mult"], "tp_stop": d["tp_stop"]}
+
+
+def _suggest_tstrend(trial) -> tuple[dict, dict]:
+    strat = {
+        "lookback": trial.suggest_int("lookback", 20, 120),
+        "t_threshold": trial.suggest_float("t_threshold", 1.0, 3.0),
+        "vol_window": trial.suggest_int("vol_window", 10, 42),
+        "target_ann_vol": trial.suggest_float("target_ann_vol", 0.10, 0.30),
+    }
+    return strat, {"sl_atr_mult": trial.suggest_float("sl_atr_mult", 2.0, 4.0),
+                   "tp_stop": trial.suggest_float("tp_stop", 0.20, 0.60)}
+
+
+def _from_dict_tstrend(d: dict) -> tuple[dict, dict]:
+    strat = {"lookback": d["lookback"], "t_threshold": d["t_threshold"],
+             "vol_window": d["vol_window"], "target_ann_vol": d["target_ann_vol"]}
+    return strat, {"sl_atr_mult": d["sl_atr_mult"], "tp_stop": d["tp_stop"]}
+
+
+_SEARCH = {
+    "kama_bbands_v1": (_suggest_kama, _from_dict_kama),
+    "ts_trend_significance_v1": (_suggest_tstrend, _from_dict_tstrend),
+}
 
 
 # ── evaluation ───────────────────────────────────────────────────────────────
@@ -139,9 +158,10 @@ def _evaluate(df, strat_params, engine, strategy_name, base_cfg):
 
 
 def _make_objective(df_is, strategy_name, base_cfg, cfg):
+    suggest_fn = _SEARCH[strategy_name][0]
     rng = np.random.default_rng(cfg.seed)   # deterministic per fold
     def objective(trial):
-        sp, eng = _suggest(trial)
+        sp, eng = suggest_fn(trial)
         pf, _ = _evaluate(df_is, sp, eng, strategy_name, base_cfg)
         if pf is None:
             return -10.0
@@ -188,22 +208,24 @@ def run_walk_forward(df: pd.DataFrame, strategy_name: str = "kama_bbands_v1",
         study.optimize(_make_objective(df_is, strategy_name, base_cfg, cfg),
                        n_trials=cfg.n_trials)
 
-        sp, eng = _params_from_dict(study.best_params)
+        sp, eng = _SEARCH[strategy_name][1](study.best_params)
         pf_oos, n_oos = _evaluate(df_oos, sp, eng, strategy_name, base_cfg)
         oos_calmar = _calmar(pf_oos) if pf_oos is not None else float("nan")
         oos_ret = float(pf_oos.total_return()) * 100 if pf_oos is not None else 0.0
         if pf_oos is not None:
             oos_segments.append(portfolio_returns(pf_oos))
 
+        # strategy-agnostic chosen-params summary (compact)
+        chosen = {**sp, **eng}
+        params_str = " ".join(f"{k}={round(v, 2) if isinstance(v, float) else v}"
+                              for k, v in chosen.items())
         rows.append({
             "fold": i + 1,
             "is_start": df.iloc[is0]["time"].date(),
             "is_end": df.iloc[is1 - 1]["time"].date(),
             "oos_start": df.iloc[oos0]["time"].date(),
             "oos_end": df.iloc[oos1 - 1]["time"].date(),
-            "k_fast": sp["kama_fast"], "k_slow": sp["kama_slow"],
-            "nbdev": round(sp["bb_nbdev"], 2), "sl_x": round(eng["sl_atr_mult"], 2),
-            "tp": round(eng["tp_stop"], 2),
+            "params": params_str,
             "IS_calmar": round(float(study.best_value), 3),
             "OOS_calmar": round(oos_calmar, 3),
             "OOS_ret%": round(oos_ret, 2), "OOS_trades": n_oos,

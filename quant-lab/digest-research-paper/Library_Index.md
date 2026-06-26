@@ -38,9 +38,11 @@ Every entry is a wikilink to a full digest carrying strict YAML taxonomy
   stack); portable nugget = the **GP-CPD severity score as a regime filter**.
 - ✅ [[Improving TSMOM - Volatility Estimators and Trading Signals (Baltas Kosowski)]]
   — UBS/Imperial: range-based **Yang–Zhang volatility** + a **linear-trend
-  t-statistic ("sparse") signal** that cuts turnover ~⅔ at ~same Sharpe.
-  **Most actionable single-asset paper; two lean upgrades for our engine.**
-  `tradability/live_ready`.
+  t-statistic ("sparse") signal**. In-sample cost-crossover looked like an edge,
+  but **robust walk-forward OVERTURNED it** — the sparse signal is too few-trade
+  to generalize single-asset (KAMA wins net OOS at both low & high cost).
+  `tradability/needs_data` (cost edge needs cross-asset breadth). Salvage:
+  **Yang–Zhang vol is a `live_ready` reusable win.** (Digest §7.)
 - ✅ [[Constructing TSMOM Portfolios with Deep Multi-Task Learning (Ong Herremans)]]
   — SUTD: multi-task net jointly learns positions + volatility forecasting.
   `tradability/needs_data` (ML + multi-asset); its non-ML lesson = the Baltas–

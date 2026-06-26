@@ -18,7 +18,7 @@ tags:
   - math_model/volatility_estimation
   - math_model/linear_regression
   - math_model/basic_algebra
-  - tradability/live_ready
+  - tradability/needs_data
 status: digest_completed
 links:
   - "[[Library_Index]]"
@@ -119,6 +119,27 @@ spread-heavy / illiquid / small-account execution** — i.e. plausibly our live 
 instruments (gold/FX). Also more defensive (skew +0.63, MaxDD −10.4% vs −15.2%).
 Kept as a live strategy, scoped by execution cost. *(Caveat: comparison conflates
 the sparse signal with YZ vol-targeting vs KAMA's fixed sizing.)*
+
+## 7. Robust walk-forward REVERSAL (2026-06-25) — the §6 crossover does NOT hold
+Tuned BOTH `ts_trend_significance_v1` and `kama_bbands_v1` with the **robust
+block-bootstrap optimizer**, costs active, on AAPL 2021-26. Net stitched-OOS:
+
+| | LOW ~5bp | HIGH ~25bp |
+|---|---|---|
+| KAMA v1 (robust) | **Sharpe 1.02**, 8/14 folds+ | **Sharpe 0.60**, 8/14 folds+ |
+| ts_trend (robust) | 0.91, 3/14 folds+ | **−0.33**, 2/14 folds+ |
+
+Even with 1-year OOS folds (fairest case) KAMA wins at high cost (0.85 vs 0.53).
+**KAMA wins at BOTH cost levels OOS — the §6 "~15bp crossover" was an in-sample,
+full-period, default-param artifact that does NOT survive walk-forward.**
+**Root cause:** ts_trend is too **sparse** single-asset (just 6 OOS trades in 3y)
+⇒ ~0.4 trades/quarter ⇒ statistically fragile OOS (folds+ 2-3/14). Low turnover
+cuts cost-drag (real) but the low trade COUNT kills generalization. The Baltas–
+Kosowski edge genuinely needs the **cross-asset breadth** (75 futures) to average
+out per-instrument sparseness — same lesson as JPM/turning-point: `needs_data`,
+not single-asset. **Salvage:** Yang–Zhang vol (`indicators/volatility.py`) remains
+a `live_ready` reusable win. **A vindication of the robust WFA gate — it caught an
+in-sample mirage before any capital.**
 
 Related: [[Momentum Strategies Across Asset Classes (JPM Kolanovic)]],
 [[Constructing TSMOM Portfolios with Deep Multi-Task Learning (Ong Herremans)]]

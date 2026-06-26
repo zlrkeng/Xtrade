@@ -18,14 +18,20 @@ from typing import Dict, List, Optional
 
 import pandas as pd
 
-from .market_data import MarketData
+from .market_data import MarketData, align_ohlcv_fields
 
-# canonical symbol -> yfinance ticker
+# canonical symbol -> yfinance ticker (MT5-compatible macro universe)
 _DEFAULT_MAP: Dict[str, str] = {
     "XAUUSD": "GC=F",        # COMEX gold future (clean OHLC proxy for spot)
+    "XAGUSD": "SI=F",        # COMEX silver future
     "EURUSD": "EURUSD=X",
     "GBPUSD": "GBPUSD=X",
     "USDJPY": "USDJPY=X",
+    "AUDUSD": "AUDUSD=X",
+    "USDCAD": "USDCAD=X",
+    "USDCHF": "USDCHF=X",
+    "SPX": "^GSPC",          # S&P 500 index
+    "NDX": "^NDX",           # Nasdaq-100 index
 }
 _FIELDS = {"open": "Open", "high": "High", "low": "Low",
            "close": "Close", "volume": "Volume"}
@@ -52,33 +58,36 @@ class MultiAssetAdapter:
 
     # ── fetch + align ───────────────────────────────────────────────────────
     def _fetch(self, symbols: List[str], start, end) -> MarketData:
+        # Per-ticker fetch with retries — far more reliable than a batch download
+        # (yfinance intermittently drops individual futures tickers in a batch).
+        import time as _time
         import yfinance as yf
-        tickers = [self.symbol_map[s] for s in symbols]
-        raw = yf.download(tickers, start=str(start), end=str(end),
-                          progress=False, auto_adjust=True, group_by="column")
-        inv = {self.symbol_map[s]: s for s in symbols}
 
-        frames: Dict[str, pd.DataFrame] = {}
-        for fkey, fcol in _FIELDS.items():
-            sub = raw[fcol].rename(columns=inv)[symbols]   # time x canonical-symbol
-            frames[fkey] = sub
+        data: Dict[str, dict] = {fkey: {} for fkey in _FIELDS}
+        for s in symbols:
+            tk = self.symbol_map[s]
+            hist = None
+            for _ in range(3):
+                try:
+                    h = yf.Ticker(tk).history(start=str(start), end=str(end),
+                                              auto_adjust=True)
+                    if h is not None and len(h):
+                        hist = h
+                        break
+                except Exception:
+                    pass
+                _time.sleep(1.0)
+            if hist is None or not len(hist):
+                raise RuntimeError(f"yfinance: no data for {s} ({tk}) after retries")
+            idx = pd.DatetimeIndex(hist.index)
+            if idx.tz is not None:
+                idx = idx.tz_localize(None)
+            hist.index = idx
+            for fkey, fcol in _FIELDS.items():
+                data[fkey][s] = hist[fcol]
 
-        # alignment: all-live window, union index, forward-fill holidays
-        close = frames["close"]
-        first = max(close[s].first_valid_index() for s in symbols)
-        last = min(close[s].last_valid_index() for s in symbols)
-        idx = pd.DatetimeIndex(close.loc[first:last].index)
-
-        out = {}
-        for fkey, fr in frames.items():
-            fr = fr.loc[first:last].reindex(idx).ffill()
-            fr.index = idx
-            out[fkey] = fr
-        out["volume"] = out["volume"].fillna(0.0)
-
-        return MarketData(time=idx, open=out["open"], high=out["high"],
-                          low=out["low"], close=out["close"],
-                          volume=out["volume"], symbols=list(symbols))
+        frames = {fkey: pd.DataFrame(data[fkey]) for fkey in _FIELDS}
+        return align_ohlcv_fields(frames, symbols)
 
     # ── snapshot (determinism) ──────────────────────────────────────────────
     def _snapshot_path(self, symbols, start, end) -> str:

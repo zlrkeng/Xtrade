@@ -101,6 +101,7 @@ def _suggest_xs(trial) -> tuple[dict, dict]:
     # so the engine-override dict is empty. lookback kept < OOS fold length.
     strat = {
         "lookback": trial.suggest_int("lookback", 20, 90),
+        "n_side": trial.suggest_int("n_side", 2, 4),      # assets per long/short leg
         "vol_window": trial.suggest_int("vol_window", 10, 42),
         "rebal_days": trial.suggest_int("rebal_days", 5, 42),
         "target_gross": trial.suggest_float("target_gross", 0.5, 2.0),
@@ -109,8 +110,9 @@ def _suggest_xs(trial) -> tuple[dict, dict]:
 
 
 def _from_dict_xs(d: dict) -> tuple[dict, dict]:
-    return ({"lookback": d["lookback"], "vol_window": d["vol_window"],
-             "rebal_days": d["rebal_days"], "target_gross": d["target_gross"]}, {})
+    return ({"lookback": d["lookback"], "n_side": d["n_side"],
+             "vol_window": d["vol_window"], "rebal_days": d["rebal_days"],
+             "target_gross": d["target_gross"]}, {})
 
 
 _SEARCH = {

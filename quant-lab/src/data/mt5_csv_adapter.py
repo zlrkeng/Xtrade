@@ -18,7 +18,10 @@ from typing import Optional
 
 import pandas as pd
 
+from typing import List
+
 from .base import build_ohlcv, validate_ohlcv
+from .market_data import MarketData, align_ohlcv_fields
 
 # Source header (lower-cased, angle-brackets stripped) → canonical name.
 _ALIASES = {
@@ -49,6 +52,28 @@ class MT5CsvAdapter:
             df = df[df["time"] <= pd.to_datetime(end)]
         df = df.reset_index(drop=True)
         return validate_ohlcv(df) if len(df) else None
+
+    def get_panel(self, symbols: List[str], start=None, end=None,
+                  timeframe: str = "D1") -> MarketData:
+        """Multi-asset MarketData from per-symbol MT5 CSVs (live-shaped data).
+
+        Uses the SAME ``align_ohlcv_fields`` as the research adapter, so a live
+        MT5 export produces an identical panel to yfinance — zero research↔live
+        drift for the cross-sectional engine.
+        """
+        cols = ("open", "high", "low", "close", "volume")
+        fields: dict = {f: {} for f in cols}
+        for s in symbols:
+            df = self.get_ohlcv(s, start, end, timeframe)
+            if df is None:
+                raise FileNotFoundError(
+                    f"no MT5 CSV for {s} ({timeframe}) in {self.csv_dir}")
+            idx = pd.DatetimeIndex(df["time"])
+            for f in ("open", "high", "low", "close"):
+                fields[f][s] = pd.Series(df[f].to_numpy(), index=idx)
+            fields["volume"][s] = pd.Series(df["tick_volume"].to_numpy(), index=idx)
+        frames = {f: pd.DataFrame(fields[f]) for f in cols}
+        return align_ohlcv_fields(frames, symbols)
 
     def read_csv(self, path: str) -> Optional[pd.DataFrame]:
         """Normalize an explicit CSV path (used by tests / ad-hoc replay)."""

@@ -178,6 +178,29 @@ version is real and robust. `tradability/live_ready` (the live MT5 basket via
 `MT5CsvAdapter`). Caveats: small 4-asset basket (concentrated 2/2); one window/proxy
 (GC=F vs spot XAUUSD); confirm on a wider universe.
 
+## 9. Universe expansion — "more breadth ≠ more alpha" (FALSIFIED, 2026-06-25)
+Widened the basket 4 → 10 assets [+ XAGUSD, AUDUSD, USDCAD, USDCHF, SPX, NDX] and
+re-ran the robust WFA. It got **decisively worse**:
+
+| stitched-OOS | 4-asset | 10-asset |
+|---|---|---|
+| Sharpe (zero cost) | **0.760** | −0.054 |
+| Sharpe (~20 bp) | **0.772** | **−0.764** |
+| Return (~20 bp) | +18.0% | −24.8% |
+| MaxDD (~20 bp) | −5.8% | −34.3% |
+
+It also **lost cost-immunity**. Honest diagnosis (the data complicates the obvious
+story): it is NOT simply "more correlated" — average |ρ| is actually *lower* for the
+10-asset set (0.264 vs 0.315). The real damage: **(1) redundant near-duplicate pairs**
+— NDX≈SPX (ρ=0.95), gold≈silver (0.77) — which cross-sectional ranking turns into
+offsetting, churn-heavy trades; **(2) turnover scales with asset count** ⇒
+cost-fragility (the 4-asset config was cost-immune precisely because it was
+low-turnover); **(3) dilution** of the 4-asset basket's period-specific clean signal
+(gold↑ / JPY↓). **Lesson: cross-sectional momentum needs CURATED, low-redundancy
+universe construction (de-duplicate correlated clusters, cap turnover) — not raw
+asset count.** The 4-asset basket remains the validated edge; *effective* breadth ≠
+*more* instruments.
+
 Related: [[Slow Momentum with Fast Reversion (Wood Zohren)]],
 [[Constructing TSMOM Portfolios with Deep Multi-Task Learning (Ong Herremans)]],
 [[Improving TSMOM - Volatility Estimators and Trading Signals (Baltas Kosowski)]] (Yang–Zhang vol).

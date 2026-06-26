@@ -12,6 +12,32 @@ from typing import List
 import pandas as pd
 
 
+def align_ohlcv_fields(fields: "dict[str, pd.DataFrame]",
+                       symbols: List[str]) -> "MarketData":
+    """Align ragged per-field frames (time × symbol) into a MarketData.
+
+    Shared by every multi-asset adapter (yfinance, MT5 CSV) so research and live
+    data are aligned identically: start at the latest first-date (all assets
+    live), end at the earliest last-date; reindex to the UNION of trading days
+    and forward-fill each asset across its holidays. Volume NaNs → 0.
+    """
+    close = fields["close"]
+    missing = [s for s in symbols if close[s].first_valid_index() is None]
+    if missing:
+        raise ValueError(f"align_ohlcv_fields: no price data for {missing}")
+    first = max(close[s].first_valid_index() for s in symbols)
+    last = min(close[s].last_valid_index() for s in symbols)
+    idx = pd.DatetimeIndex(close.loc[first:last].index)
+    out: dict = {}
+    for fkey, fr in fields.items():
+        fr = fr.loc[first:last].reindex(idx).ffill()
+        fr.index = idx
+        out[fkey] = fr
+    out["volume"] = out["volume"].fillna(0.0)
+    return MarketData(time=idx, open=out["open"], high=out["high"], low=out["low"],
+                      close=out["close"], volume=out["volume"], symbols=list(symbols))
+
+
 @dataclass
 class MarketData:
     time: pd.DatetimeIndex

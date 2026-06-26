@@ -14,7 +14,9 @@ Every entry is a wikilink to a full digest carrying strict YAML taxonomy
 **Legend:** ✅ digested · 🕒 queued (not yet read).
 
 > Protocol: strict one-by-one, deep mathematical read, **no batch summaries.**
-> Digested so far: **8** entries (6 full digests + 1 ML reference + 1 off-topic stub).
+> Digested so far: **12** entries (6 full digests + 6 stubs). Academic tier fully
+> triaged — it is a **momentum library**; no mean-reversion/vol/microstructure/carry
+> strategy paper found in `1.x`/`3.x`.
 
 ---
 
@@ -65,6 +67,19 @@ Every entry is a wikilink to a full digest carrying strict YAML taxonomy
   Separation in Bounded-Resource Tasks from Measurement Contextuality"* (Google
   Quantum AI, arXiv:2512.02284 [quant-ph]). Quantum-physics paper, filename is a
   total mislabel. `tradability/not_applicable`. No digest.
+
+## 🔁 Stubbed — momentum/ML retreads & pure theory (no full digest)
+- 🔁 **`1.6.pdf`** "Deep Reinforcement Learning for Trading" (Zhang/Zohren/Roberts,
+  Oxford 2019) — RL learns trend-following positions on 50 futures vs TS-momentum.
+  Momentum-flavored + RL infra. `tradability/needs_data`.
+- 🔁 **`1.7.pdf`** "NoxTrader: LSTM Stock Return **Momentum** Prediction" — LSTM
+  momentum; overfit-flavored claims (−60%→325% "via filtering"). `tradability/needs_data`.
+- 🔁 **`3.1.pdf`** "Dissecting Momentum: We Need to Go Deeper" (Borisenko 2019) —
+  deep-learning cross-sectional **momentum** on US equities. `tradability/needs_data`.
+- 📐 **`98.pdf`** *Annals of Applied Probability* (journal issue) — pure math-stats
+  theory (rough-vol CLTs, Hawkes self-excited, random-matrix). Not a strategy;
+  `tradability/theoretical`. *(Contains rough-vol / Hawkes ideas worth mining IF we
+  ever pursue a volatility/microstructure paradigm.)*
 
 ## 🕯️ Price Action / Smart Money Concepts — practitioner tier  *(queued)*
 - 🕒 ~46 retail trading guides (order blocks, FVG, liquidity sweeps, market

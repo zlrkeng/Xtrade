@@ -43,6 +43,11 @@ class WFConfig:
     step: int = 63             # advance per fold (== oos_len ⇒ contiguous OOS)
     n_trials: int = 40
     seed: int = 42
+    # ── robust (block-bootstrap) parameter selection (paper 1.5) ──
+    robust: bool = False       # optimize a worst-case percentile instead of point Calmar
+    n_boot: int = 200          # bootstrap resamples per trial
+    block: int = 20            # moving-block length (preserves momentum autocorrelation)
+    robust_alpha: float = 0.20  # percentile of the bootstrap Calmar distribution (worst-case)
 
 
 @dataclass
@@ -91,6 +96,39 @@ def _calmar(pf) -> float:
         return -10.0
 
 
+def _calmar_from_returns(r: np.ndarray) -> float:
+    """Calmar (CAGR / |MaxDD|) from a raw daily-return array. NaN-safe."""
+    if r.size < 5:
+        return -10.0
+    eq = np.cumprod(1.0 + r)
+    if eq[-1] <= 0:
+        return -10.0
+    cagr = eq[-1] ** (252.0 / r.size) - 1.0
+    dd = eq / np.maximum.accumulate(eq) - 1.0
+    mdd = dd.min()
+    if mdd >= 0:
+        return 10.0 if cagr > 0 else 0.0
+    return float(cagr / abs(mdd))
+
+
+def _robust_calmar(pf, n_boot: int, block: int, alpha: float, rng) -> float:
+    """Worst-case (alpha-percentile) Calmar over MOVING-BLOCK bootstraps of the
+    strategy's daily returns (paper 1.5). Block resampling preserves the
+    serial correlation that momentum *is* — a plain iid bootstrap would destroy it.
+    """
+    r = portfolio_returns(pf).to_numpy()
+    T = r.size
+    if T < block + 5:
+        return _calmar_from_returns(r)
+    n_blocks = int(np.ceil(T / block))
+    vals = np.empty(n_boot)
+    for b in range(n_boot):
+        starts = rng.integers(0, T, size=n_blocks)
+        idx = ((starts[:, None] + np.arange(block)[None, :]) % T).ravel()[:T]
+        vals[b] = _calmar_from_returns(r[idx])
+    return float(np.percentile(vals, alpha * 100.0))
+
+
 def _evaluate(df, strat_params, engine, strategy_name, base_cfg):
     strat = build_strategy(strategy_name, strat_params)
     sigs = strat.generate_signals(df)
@@ -100,11 +138,16 @@ def _evaluate(df, strat_params, engine, strategy_name, base_cfg):
     return bt.run(df, sigs, cfg), int(sigs.entries.sum())
 
 
-def _make_objective(df_is, strategy_name, base_cfg):
+def _make_objective(df_is, strategy_name, base_cfg, cfg):
+    rng = np.random.default_rng(cfg.seed)   # deterministic per fold
     def objective(trial):
         sp, eng = _suggest(trial)
         pf, _ = _evaluate(df_is, sp, eng, strategy_name, base_cfg)
-        return -10.0 if pf is None else _calmar(pf)
+        if pf is None:
+            return -10.0
+        if cfg.robust:
+            return _robust_calmar(pf, cfg.n_boot, cfg.block, cfg.robust_alpha, rng)
+        return _calmar(pf)
     return objective
 
 
@@ -142,7 +185,7 @@ def run_walk_forward(df: pd.DataFrame, strategy_name: str = "kama_bbands_v1",
 
         study = optuna.create_study(direction="maximize",
                                     sampler=TPESampler(seed=cfg.seed))
-        study.optimize(_make_objective(df_is, strategy_name, base_cfg),
+        study.optimize(_make_objective(df_is, strategy_name, base_cfg, cfg),
                        n_trials=cfg.n_trials)
 
         sp, eng = _params_from_dict(study.best_params)

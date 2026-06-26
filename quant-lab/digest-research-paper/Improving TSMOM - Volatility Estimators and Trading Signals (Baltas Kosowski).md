@@ -100,6 +100,26 @@ t\text{-stat}=\hat\beta/\operatorname{SE}(\hat\beta)$$
 > Both are `live_ready` for our lean stack (numpy/scipy, OHLC we already have).
 > Validate any new threshold through the walk-forward OOS gate.
 
+## 6. Lab result — `ts_trend_significance_v1` (CONFIRMED, conditional win, 2026-06-25)
+Built `yang_zhang` vol (`indicators/volatility.py`) + `ts_trend_significance_v1`
+(linear-trend t-stat sparse signal + YZ vol-targeting). Head-to-head vs KAMA v1 on
+AAPL 2021-26, with realistic costs:
+
+| | trades | gross Sharpe | net Sharpe (5bp) | cost drag |
+|---|---|---|---|---|
+| KAMA v1 | 53 | 0.70 | 0.60 | 6.5% |
+| ts_trend_significance_v1 | **9** | 0.52 | 0.50 | **1.2%** |
+
+**The sparse-trading claim is fully VALIDATED:** 6× fewer trades, 5× less cost drag,
+near cost-immunity. But KAMA's gross edge on (liquid) AAPL wins net at low costs.
+**Cost-sensitivity crossover ≈ 12–15 bp/side:** below it KAMA wins; above it
+`ts_trend` wins decisively (at 40 bp KAMA is net-NEGATIVE, ts_trend Sharpe 0.35).
+**Verdict: not a KAMA-killer on liquid names, but the superior tool for
+spread-heavy / illiquid / small-account execution** — i.e. plausibly our live MT5
+instruments (gold/FX). Also more defensive (skew +0.63, MaxDD −10.4% vs −15.2%).
+Kept as a live strategy, scoped by execution cost. *(Caveat: comparison conflates
+the sparse signal with YZ vol-targeting vs KAMA's fixed sizing.)*
+
 Related: [[Momentum Strategies Across Asset Classes (JPM Kolanovic)]],
 [[Constructing TSMOM Portfolios with Deep Multi-Task Learning (Ong Herremans)]]
 (the ML version of "vol-estimator matters").

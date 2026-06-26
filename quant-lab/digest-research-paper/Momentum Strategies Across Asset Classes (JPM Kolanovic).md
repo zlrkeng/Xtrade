@@ -156,5 +156,28 @@ Only "win" was a positive-skew profile — not worth the Sharpe collapse. **Shel
 Lesson: JPM's turning-point hedge is a *cross-asset, long/short* construct; the
 single-asset, long-only regime-switch analog does not survive contact with data.
 
-Related: [[Fast and Slow Momentum Strategies]] (queued, `1.3`/`1.4`),
-[[Constructing Time-Series Momentum Portfolios with Deep Multi-Task Learning]] (queued, `3.2`).
+## 8. The redemption — TRUE cross-sectional momentum SUCCEEDS (2026-06-25)
+After the single-asset versions failed (§6, §7), built `xs_momentum_v1` on the new
+multi-asset infrastructure: **rank a 4-asset macro basket [XAUUSD, EURUSD, GBPUSD,
+USDJPY] by trailing return, long top-2 / short bottom-2, inverse-Yang–Zhang-vol
+weighted, ~monthly rebalance.** Run through the **robust block-bootstrap
+walk-forward gate** (2021-26):
+
+| stitched-OOS | Sharpe | Calmar | Return | MaxDD | folds+ |
+|---|---|---|---|---|---|
+| zero cost | 0.760 | 0.830 | +19.4% | −6.3% | 5/7 |
+| **~20 bp FX/gold** | **0.772** | 0.834 | +18.0% | −5.8% | 5/7 |
+
+**🟢 The FIRST strategy to survive the robust walk-forward gate.** Positive,
+consistent OOS (5/7 folds) AND **essentially cost-immune** (net Sharpe ≈ gross —
+the monthly rebalance + robust low-turnover params don't bleed in spread). This is
+the decisive confirmation of the session's recurring lesson: **the momentum edge is
+a diversified, cross-asset / long-short effect** — it could never express
+single-asset (every single-asset variant failed OOS), but the *true* cross-sectional
+version is real and robust. `tradability/live_ready` (the live MT5 basket via
+`MT5CsvAdapter`). Caveats: small 4-asset basket (concentrated 2/2); one window/proxy
+(GC=F vs spot XAUUSD); confirm on a wider universe.
+
+Related: [[Slow Momentum with Fast Reversion (Wood Zohren)]],
+[[Constructing TSMOM Portfolios with Deep Multi-Task Learning (Ong Herremans)]],
+[[Improving TSMOM - Volatility Estimators and Trading Signals (Baltas Kosowski)]] (Yang–Zhang vol).

@@ -96,9 +96,27 @@ def _from_dict_tstrend(d: dict) -> tuple[dict, dict]:
     return strat, {"sl_atr_mult": d["sl_atr_mult"], "tp_stop": d["tp_stop"]}
 
 
+def _suggest_xs(trial) -> tuple[dict, dict]:
+    # cross-sectional momentum: no per-asset SL/TP (risk lives in the weights),
+    # so the engine-override dict is empty. lookback kept < OOS fold length.
+    strat = {
+        "lookback": trial.suggest_int("lookback", 20, 90),
+        "vol_window": trial.suggest_int("vol_window", 10, 42),
+        "rebal_days": trial.suggest_int("rebal_days", 5, 42),
+        "target_gross": trial.suggest_float("target_gross", 0.5, 2.0),
+    }
+    return strat, {}
+
+
+def _from_dict_xs(d: dict) -> tuple[dict, dict]:
+    return ({"lookback": d["lookback"], "vol_window": d["vol_window"],
+             "rebal_days": d["rebal_days"], "target_gross": d["target_gross"]}, {})
+
+
 _SEARCH = {
     "kama_bbands_v1": (_suggest_kama, _from_dict_kama),
     "ts_trend_significance_v1": (_suggest_tstrend, _from_dict_tstrend),
+    "xs_momentum_v1": (_suggest_xs, _from_dict_xs),
 }
 
 

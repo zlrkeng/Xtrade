@@ -39,9 +39,9 @@ def _run_weights(data, signals: SignalSet, config: BacktestConfig) -> "vbt.Portf
     cash-sharing portfolio). ``data`` is a MarketData panel; pf.returns() is the
     1-D portfolio return — so the robust optimizer is unaffected."""
     close = data.close
-    weights = (signals.weights
-               .reindex(index=close.index, columns=close.columns)
-               .fillna(0.0))
+    # NaN = "no order this bar" (hold) -> enables periodic rebalancing; an explicit
+    # 0.0 means "rebalance flat". The strategy controls turnover via this.
+    weights = signals.weights.reindex(index=close.index, columns=close.columns)
     return vbt.Portfolio.from_orders(
         close=close,
         size=weights,

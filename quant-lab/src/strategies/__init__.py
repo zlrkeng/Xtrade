@@ -10,7 +10,7 @@ from .registry import available, build_strategy, register
 # Side-effect imports: register the bundled strategies.
 from . import (  # noqa: F401
     jpm_ts_momentum_v1, kama_bbands_v1, kama_bbands_v2, kama_bocpd_v3,
-    ts_trend_significance_v1,
+    ts_trend_significance_v1, xs_momentum_v1,
 )
 
 __all__ = [

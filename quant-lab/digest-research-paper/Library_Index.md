@@ -14,7 +14,7 @@ Every entry is a wikilink to a full digest carrying strict YAML taxonomy
 **Legend:** ✅ digested · 🕒 queued (not yet read).
 
 > Protocol: strict one-by-one, deep mathematical read, **no batch summaries.**
-> Digested so far: **3** papers (2 full digests + 1 ML reference).
+> Digested so far: **5** entries (3 full digests + 1 ML reference + 1 off-topic stub).
 
 ---
 
@@ -31,7 +31,11 @@ Every entry is a wikilink to a full digest carrying strict YAML taxonomy
   (cross-sectional) momentum, lookback/rebalance/cost trade-offs, inverse-vol
   sizing, stop-loss + Value/Reversion turning-point hedge. **Most actionable to
   date; directly extends [[strategy_kama_bbands_v1]].** `tradability/live_ready`.
-- 🕒 Fast and Slow Momentum Strategies  *(`1.3` / `1.4`)*
+- ✅ [[Slow Momentum with Fast Reversion (Wood Zohren)]] — Oxford-Man: LSTM Deep
+  Momentum Network + **Gaussian-Process changepoint detection** to balance slow
+  momentum vs fast reversion at turning points. *The rigorous version of our
+  falsified kama_bbands_v2.* `tradability/needs_data` (multi-asset futures + ML
+  stack); portable nugget = the **GP-CPD severity score as a regime filter**.
 - 🕒 Constructing Time-Series Momentum Portfolios with Deep Multi-Task Learning  *(`3.2`)*
 
 ## ⚙️ ML Methods & Optimization — reference only, **NOT strategies**
@@ -42,6 +46,12 @@ Every entry is a wikilink to a full digest carrying strict YAML taxonomy
 
 ## 🛡️ Robust Optimization & Portfolio Risk  *(queued)*
 - 🕒 (Non-Parametric) Bootstrap Robust Optimization for Portfolios & Trading Strategies  *(`1.5`)*
+
+## 🚫 Off-topic / mislabeled — stubs (NOT trading, no full digest)
+- 🚩 **`1.4Fast and Slow Momentum Strategies.pdf`** → actually *"Quantum–Classical
+  Separation in Bounded-Resource Tasks from Measurement Contextuality"* (Google
+  Quantum AI, arXiv:2512.02284 [quant-ph]). Quantum-physics paper, filename is a
+  total mislabel. `tradability/not_applicable`. No digest.
 
 ## 🕯️ Price Action / Smart Money Concepts — practitioner tier  *(queued)*
 - 🕒 ~46 retail trading guides (order blocks, FVG, liquidity sweeps, market
